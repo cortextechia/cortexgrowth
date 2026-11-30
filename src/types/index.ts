@@ -54,6 +54,7 @@ export interface User {
   avatar?: string | null;
   phone?: string | null;
   role: UserRole;
+  blockedAreas?: string[]; // áreas desligadas pelo admin (lib/acessos.ts)
   status: UserStatus;
   emailVerified: boolean;
   organizationId: string;

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useAuth } from '@/context/AuthContext';
 import { apiService } from '@/lib/api';
 import { usePlano } from '@/hooks/useApi';
+import { temAcessoRestrito } from '@/lib/acessos';
 
 // Cartão de primeiros passos: aparece só enquanto a org não concluiu a configuração
 // e some sozinho depois. Substitui o item fixo "Configuração Inicial" na sidebar, que
@@ -34,8 +35,11 @@ export function PrimeirosPassos() {
   // cartão não aparece. Espera a resposta do plano: o palpite inicial podia marcar errado.
   const { temGrowth, carregado } = usePlano();
 
+  // Os passos levam a Integrações e SEO, que vendedor e Viewer não configuram.
+  const restrito = temAcessoRestrito(user?.role);
+
   useEffect(() => {
-    if (concluido || !carregado) return;
+    if (concluido || !carregado || restrito) return;
 
     Promise.all([
       apiService.getIntegrations().catch(() => ({ integrations: [] as { type: string; status: string }[] })),
@@ -82,9 +86,9 @@ export function PrimeirosPassos() {
         void apiService.completeOnboarding().catch(() => {});
       }
     });
-  }, [concluido, user?.role, carregado, temGrowth]);
+  }, [concluido, user?.role, carregado, temGrowth, restrito]);
 
-  if (concluido || concluidoAgora || !passos) return null;
+  if (concluido || concluidoAgora || restrito || !passos) return null;
 
   const prontos = passos.filter((p) => p.feito).length;
   const pct = Math.round((prontos / passos.length) * 100);

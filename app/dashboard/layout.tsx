@@ -12,6 +12,7 @@ import BetaBadge from '@/components/BetaBadge';
 import { apiService } from '@/lib/api';
 import { TrafficManagerClient, UserRole } from '@/types';
 import { usePlano } from '@/hooks/useApi';
+import { podeAbrir, TELA_INICIAL_CRM } from '@/lib/acessos';
 import { IconeCadeado, RecursoBloqueado } from '@/components/RecursoBloqueado';
 import LogoCromalex from '@/components/LogoCromalex';
 import InstalarApp from '@/components/InstalarApp';
@@ -430,7 +431,12 @@ function DashboardLayoutConteudo({ children }: { children: React.ReactNode }) {
   // Subitens só-admin do menu (ex: Disparos)
   const canBroadcast = !!user && [UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.TRAFFIC_MANAGER].includes(user.role);
   const isVendedor = user?.role === UserRole.USER;
-  const childVisivel = (c: NavChild) => !c.adminOnly || canBroadcast || (!!c.vendedor && isVendedor);
+  const childVisivel = (c: NavChild) => (!c.adminOnly || canBroadcast || (!!c.vendedor && isVendedor)) && podeAbrir(user, c.href.split('?')[0]!);
+  // Área desligada para este usuário (ou só de admin): vai para o CRM, sem montar a tela.
+  const semAcesso = !podeAbrir(user, pathname);
+  useEffect(() => {
+    if (semAcesso) router.replace(TELA_INICIAL_CRM);
+  }, [semAcesso, router]);
   const [clientOrgs, setClientOrgs] = useState<TrafficManagerClient[]>([]);
   const [selectedOrgId, setSelectedOrgId] = useState<string>('');
 
@@ -491,6 +497,7 @@ function DashboardLayoutConteudo({ children }: { children: React.ReactNode }) {
     for (const item of NAV_ITEMS) {
       if (item.href.startsWith('/dashboard/crm') && !crmVisible) continue;
       if (item.roles && (!user || !item.roles.includes(user.role))) continue;
+      if (!podeAbrir(user, item.href)) continue;
       const filhos = (('children' in item ? item.children : undefined) as NavChild[] | undefined) ?? [];
       // O "Dashboard" puro só abriria a aba padrão — as abas já estão na lista.
       if (item.href !== '/dashboard') {
@@ -533,7 +540,7 @@ function DashboardLayoutConteudo({ children }: { children: React.ReactNode }) {
 
   const renderNavLinks = (expanded: boolean) =>
     NAV_ITEMS
-      .filter((item) => !item.href.startsWith('/dashboard/crm') || crmVisible)
+      .filter((item) => (!item.href.startsWith('/dashboard/crm') || crmVisible) && podeAbrir(user, item.href))
       .map((item) => {
       const exact = 'exact' in item && item.exact;
       const childItems = (('children' in item ? item.children : undefined) as NavChild[] | undefined)
@@ -843,7 +850,7 @@ function DashboardLayoutConteudo({ children }: { children: React.ReactNode }) {
           <InstalarApp />
 
           <div className="p-4 sm:p-6">
-            {telaBloqueada
+            {semAcesso ? null : telaBloqueada
               ? <RecursoBloqueado titulo={TELAS_DO_GROWTH[telaBloqueada]!.titulo} texto={TELAS_DO_GROWTH[telaBloqueada]!.texto} />
               : children}
           </div>

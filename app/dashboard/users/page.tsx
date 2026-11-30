@@ -6,6 +6,8 @@ import { useAuth } from '@/context/AuthContext';
 import { PermissionGuard } from '@/components/ProtectedRoute';
 import { User, UserRole } from '@/types';
 import { apiService } from '@/lib/api';
+import { temAcessoRestrito } from '@/lib/acessos';
+import AcessosModal from '@/components/AcessosModal';
 import { userLimitOf, fmtUserLimit, MAX_ADMINS_POR_ORG } from '@/lib/planLimits';
 
 function Spinner({ className = 'h-4 w-4' }: { className?: string }) {
@@ -53,6 +55,7 @@ export default function UsersPage() {
   const [showForm, setShowForm] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [acessosDe, setAcessosDe] = useState<User | null>(null);
   const [savingRoleId, setSavingRoleId] = useState<string | null>(null);
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
   const [formData, setFormData] = useState({ name: '', email: '', password: '', role: 'USER' });
@@ -122,7 +125,7 @@ export default function UsersPage() {
       await createUser(formData);
       setFormData({ name: '', email: '', password: '', role: 'USER' });
       setShowForm(false);
-      showToast('Usuário criado com sucesso.');
+      showToast(temAcessoRestrito(formData.role as UserRole) ? 'Usuário criado. Ajuste o que ele vê em Acessos.' : 'Usuário criado com sucesso.');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Erro ao criar usuário', 'error');
     } finally {
@@ -193,6 +196,8 @@ export default function UsersPage() {
     );
   };
 
+  const podeEditarAcessos = (u: User) => isAdmin && u.id !== currentUser?.id && temAcessoRestrito(u.role);
+
   const inputStyle = {
     backgroundColor: 'var(--input-bg)',
     border: '1px solid var(--input-border)',
@@ -235,6 +240,17 @@ export default function UsersPage() {
         >
           {toast.message}
         </div>
+      )}
+
+      {acessosDe && (
+        <AcessosModal
+          user={acessosDe}
+          onClose={() => setAcessosDe(null)}
+          onSave={async (blockedAreas) => {
+            await updateUser(acessosDe.id, { blockedAreas });
+            showToast('Acessos salvos.');
+          }}
+        />
       )}
 
       {/* Limit banner */}
@@ -307,7 +323,7 @@ export default function UsersPage() {
                   className="w-full rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2"
                   style={inputStyle}
                 >
-                  <option value="USER">Usuário — acesso ao dashboard</option>
+                  <option value="USER">Usuário — vendedor, começa só com o CRM</option>
                   <option value="ADMIN" disabled={adminsNoLimite}>
                     {adminsNoLimite
                       ? `Admin — limite de ${MAX_ADMINS_POR_ORG} atingido`
@@ -362,6 +378,15 @@ export default function UsersPage() {
                       </span>
                     </div>
                   </div>
+                  <div className="flex shrink-0 flex-col items-end gap-2">
+                    {podeEditarAcessos(user) && (
+                      <button
+                        onClick={() => setAcessosDe(user)}
+                        className="ui-btn ui-btn-secondary ui-btn-sm"
+                      >
+                        Acessos
+                      </button>
+                    )}
                   <PermissionGuard requiredRoles={['ADMIN', 'SUPER_ADMIN']}>
                     <button
                       onClick={() => handleDelete(user.id, user.name)}
@@ -375,6 +400,7 @@ export default function UsersPage() {
                       Remover
                     </button>
                   </PermissionGuard>
+                  </div>
                 </div>
               ))}
             </div>
@@ -412,11 +438,20 @@ export default function UsersPage() {
                         </span>
                       </td>
                       <td className="px-6 py-3 text-right">
+                        <div className="flex items-center justify-end gap-4">
+                        {podeEditarAcessos(user) && (
+                          <button
+                            onClick={() => setAcessosDe(user)}
+                            className="ui-btn ui-btn-secondary ui-btn-sm"
+                          >
+                            Acessos
+                          </button>
+                        )}
                         <PermissionGuard requiredRoles={['ADMIN', 'SUPER_ADMIN']}>
                           <button
                             onClick={() => handleDelete(user.id, user.name)}
                             disabled={deletingId === user.id}
-                            className="flex items-center gap-1.5 ml-auto text-xs disabled:opacity-50 transition-colors"
+                            className="flex items-center gap-1.5 text-xs disabled:opacity-50 transition-colors"
                             style={{ color: 'var(--text-muted)' }}
                             onMouseEnter={e => (e.currentTarget.style.color = 'var(--badge-error-text)')}
                             onMouseLeave={e => (e.currentTarget.style.color = 'var(--text-muted)')}
@@ -425,6 +460,7 @@ export default function UsersPage() {
                             Remover
                           </button>
                         </PermissionGuard>
+                        </div>
                       </td>
                     </tr>
                   ))}
