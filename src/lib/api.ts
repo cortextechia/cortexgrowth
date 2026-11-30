@@ -435,8 +435,13 @@ class ApiService {
     return response.data;
   }
 
-  async getCrmIgMessages(clientId: string): Promise<{ success: boolean; data: { available: boolean; username?: string | null; messages: IgMessage[] } }> {
+  async getCrmIgMessages(clientId: string): Promise<{ success: boolean; data: { available: boolean; username?: string | null; messages: IgMessage[]; replyUntil?: string | null } }> {
     const response = await this.client.get(`/crm/instagram/clients/${clientId}/messages`);
+    return response.data;
+  }
+
+  async sendCrmIgMessage(clientId: string, text: string): Promise<{ success: boolean; message: string }> {
+    const response = await this.client.post(`/crm/instagram/clients/${clientId}/send`, { text });
     return response.data;
   }
 

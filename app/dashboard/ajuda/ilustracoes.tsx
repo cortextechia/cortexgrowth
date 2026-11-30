@@ -197,9 +197,9 @@ export const ILUSTRACOES: Record<string, Ilus> = {
     partes: [
       { k: 'cards', itens: [['Direct do Instagram', 'Conectar', 1], ['Formulários da Meta', 'Conectado'], ['Meta Ads', 'Conectado']] },
       { k: 'campos', itens: [['Card', 'Novo contato'], ['Instagram', '@perfil.do.cliente', 2]] },
-      { k: 'nota', texto: 'Conversa só leitura · Abrir no Instagram para responder', n: 3 },
+      { k: 'nota', texto: 'Responder no Direct · até 24h depois da última mensagem', n: 3 },
     ],
-    legenda: ['Em Integrações, no card Direct do Instagram, clique em conectar.', 'Quem manda Direct vira card, com o @ no lugar do telefone.', 'Por enquanto, responda pelo botão Abrir no Instagram.'],
+    legenda: ['Em Integrações, no card Direct do Instagram, clique em conectar.', 'Quem manda Direct vira card, com o @ no lugar do telefone.', 'Responda pelo card, até 24h depois da última mensagem do cliente.'],
   },
   'crm-formularios': {
     tela: 'Integrações › Formulários da Meta',

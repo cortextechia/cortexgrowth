@@ -1499,7 +1499,7 @@ export interface CrmSheetsStatus {
   }[];
 }
 
-// Direct do Instagram (v1: só recebimento — responder é pelo app do Instagram)
+// Direct do Instagram
 export interface InstagramStatus {
   connected: boolean;
   username?: string;
@@ -1510,8 +1510,10 @@ export interface InstagramStatus {
 
 export interface IgMessage {
   id: string;
-  /** true = enviada pela empresa no app do Instagram (eco). */
+  /** true = enviada pela empresa. */
   fromMe: boolean;
+  /** true = respondida pelo CRM; false numa enviada = pelo app do Instagram (eco). */
+  viaCrm: boolean;
   text: string | null;
   deleted: boolean;
   isStoryReply: boolean;

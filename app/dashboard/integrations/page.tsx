@@ -650,7 +650,7 @@ function InstagramDirectCard({ showToast }: { showToast: (m: string, t?: 'succes
           <p className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Direct do Instagram</p>
           <p className="text-xs mt-0.5 leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
             Quem manda mensagem no Direct vira card em “Novos contatos”, identificado pelo @ do Instagram, e a conversa aparece no card.
-            Por enquanto a resposta é pelo app do Instagram.
+            Você responde pelo próprio card, até 24h depois da última mensagem do cliente.
           </p>
         </div>
       </div>

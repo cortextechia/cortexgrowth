@@ -4613,6 +4613,7 @@ function ClientDrawer(props: {
                 {convSwitch && <div className="px-4 pt-3 -mb-3 shrink-0">{convSwitch}</div>}
                 {showIg ? (
                   <IgConversation
+                    key={detail.id}
                     clientId={detail.id}
                     clientName={detail.name}
                     igUsername={detail.igUsername}
@@ -4657,6 +4658,7 @@ function ClientDrawer(props: {
               {convSwitch && <div className="px-4 pt-4 -mb-3">{convSwitch}</div>}
               {showIg ? (
                 <IgConversation
+                  key={detail.id}
                   clientId={detail.id}
                   clientName={detail.name}
                   igUsername={detail.igUsername}
@@ -5306,9 +5308,9 @@ function WaMediaBubble({ clientId, msg }: { clientId: string; msg: CrmWaMessage 
   );
 }
 
-// ─── Conversa do Direct do Instagram (v1: só leitura) ─────────────────────
-// As mensagens ficam no nosso banco (CrmIgMessage): as recebidas e as respondidas
-// pelo app do Instagram. Responder pelo CRM é a v2.
+// ─── Conversa do Direct do Instagram ──────────────────────────────────────
+// As mensagens ficam no nosso banco (CrmIgMessage): as recebidas e as respondidas,
+// pelo CRM (só texto, até 24h depois da última do cliente) ou pelo app do Instagram.
 
 const IG_MEDIA_LABEL: Record<string, string> = {
   image: '📷 Ver imagem',
@@ -5411,6 +5413,10 @@ function IgConversation({ clientId, clientName, igUsername, refreshSignal = 0, v
   const [open, setOpen] = useState(isPanel);
   const [loading, setLoading] = useState(false);
   const [messages, setMessages] = useState<IgMessage[] | null>(null);
+  const [janelaAberta, setJanelaAberta] = useState(false);
+  const [draft, setDraft] = useState('');
+  const [sending, setSending] = useState(false);
+  const [sendError, setSendError] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
   const load = useCallback(async (silent = false) => {
@@ -5418,6 +5424,7 @@ function IgConversation({ clientId, clientName, igUsername, refreshSignal = 0, v
     try {
       const res = await apiService.getCrmIgMessages(clientId);
       setMessages(res.data.messages);
+      setJanelaAberta(!!res.data.replyUntil && new Date(res.data.replyUntil) > new Date());
     } catch {
       if (!silent) setMessages([]);
     } finally {
@@ -5456,7 +5463,26 @@ function IgConversation({ clientId, clientName, igUsername, refreshSignal = 0, v
 
   const fmtTs = (iso: string) =>
     new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
-  const abrirNoInstagram = igUsername ? `https://ig.me/m/${encodeURIComponent(igUsername)}` : 'https://www.instagram.com/direct/inbox/';
+  // Perfil, e não ig.me/m/: no navegador aquele link dá "Esta página não está disponível".
+  const abrirNoInstagram = igUsername ? `https://www.instagram.com/${encodeURIComponent(igUsername)}/` : 'https://www.instagram.com/direct/inbox/';
+  // O limite do Instagram é em bytes: letra acentuada conta 2.
+  const longa = new TextEncoder().encode(draft.trim()).length > 1000;
+
+  const enviar = async () => {
+    const text = draft.trim();
+    if (!text || sending || longa) return;
+    setSending(true);
+    setSendError(null);
+    try {
+      await apiService.sendCrmIgMessage(clientId, text);
+      setDraft('');
+      await load(true);
+    } catch (err) {
+      setSendError(apiErrorMsg(err, 'Erro ao enviar a mensagem.'));
+    } finally {
+      setSending(false);
+    }
+  };
   const firstName = clientName.trim().split(/\s+/)[0] ?? '';
   const lista = messages ?? [];
 
@@ -5519,7 +5545,7 @@ function IgConversation({ clientId, clientName, igUsername, refreshSignal = 0, v
                     ) : null}
                     <div className="text-right mt-0.5">
                       <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
-                        {fmtTs(m.sentAt)}{m.fromMe ? ' · pelo app' : ''}
+                        {fmtTs(m.sentAt)}{m.fromMe ? (m.viaCrm ? ' · pelo CRM' : ' · pelo app') : ''}
                       </span>
                     </div>
                   </div>
@@ -5527,9 +5553,42 @@ function IgConversation({ clientId, clientName, igUsername, refreshSignal = 0, v
               ))}
             </div>
           )}
+          {janelaAberta && (
+            <form onSubmit={(e) => { e.preventDefault(); void enviar(); }} className="mt-2 flex items-end gap-2">
+              <textarea
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void enviar(); }
+                }}
+                placeholder="Responder no Direct..."
+                aria-label="Responder no Direct do Instagram"
+                maxLength={1000}
+                disabled={sending}
+                rows={Math.min(5, draft.split('\n').length)}
+                className="flex-1 min-w-0 text-xs rounded-lg px-2.5 py-2 outline-none resize-none"
+                style={{ backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border)', color: 'var(--text-primary)' }}
+              />
+              <button
+                type="submit"
+                disabled={sending || !draft.trim() || longa}
+                className="shrink-0 text-xs font-semibold rounded-lg px-3 py-2 disabled:opacity-50"
+                style={{ backgroundColor: 'var(--accent-dim)', border: '1px solid var(--border)', color: 'var(--text-primary)' }}
+              >
+                {sending ? 'Enviando...' : 'Enviar'}
+              </button>
+            </form>
+          )}
+          {(sendError || longa) && (
+            <p className="text-xs mt-1" style={{ color: 'var(--badge-error-text)' }}>
+              {longa ? 'Mensagem longa demais para o Instagram. Divida em duas.' : sendError}
+            </p>
+          )}
           <div className="mt-2 rounded-lg px-2.5 py-2 flex items-center justify-between gap-2" style={{ backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border)' }}>
             <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-              Responder pelo CRM chega na próxima versão.
+              {janelaAberta
+                ? 'A resposta chega no Direct do cliente.'
+                : 'O Instagram só deixa responder pelo CRM até 24h depois da última mensagem do cliente.'}
             </span>
             <a
               href={abrirNoInstagram}

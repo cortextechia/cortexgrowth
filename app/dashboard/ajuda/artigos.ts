@@ -370,7 +370,7 @@ export const ARTIGOS: Artigo[] = [
         tipo: 'lista',
         titulo: 'Bom saber',
         itens: [
-          'Por enquanto a conversa do Direct é só leitura no CRM. Para responder, use **Abrir no Instagram**.',
+          'Responda em texto pelo próprio card, até 24h depois da última mensagem do cliente (regra do Instagram). Para foto, áudio ou depois desse prazo, use **Abrir no Instagram**.',
           'Card do Direct não tem telefone. Adicione o número no card para conversar pelo WhatsApp e entrar nos disparos.',
           'Mensagem que veio de anúncio de Direct entra com origem Meta Ads.',
         ],
