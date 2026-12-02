@@ -1538,8 +1538,8 @@ class ApiService {
     return response.data;
   }
 
-  async getCrmWhatsappMessages(clientId: string): Promise<{ success: boolean; data: { available: boolean; stale?: boolean; messages: import('@/types').CrmWaMessage[] } }> {
-    const response = await this.client.get(`/crm/whatsapp/clients/${clientId}/messages`);
+  async getCrmWhatsappMessages(clientId: string, limit = 50): Promise<{ success: boolean; data: { available: boolean; stale?: boolean; hasMore?: boolean; messages: import('@/types').CrmWaMessage[] } }> {
+    const response = await this.client.get(`/crm/whatsapp/clients/${clientId}/messages`, { params: { limit } });
     return response.data;
   }
 

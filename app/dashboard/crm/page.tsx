@@ -4619,6 +4619,7 @@ function ClientDrawer(props: {
                   />
                 ) : (
                   <WaConversation
+                    key={detail.id}
                     clientId={detail.id}
                     clientName={detail.name}
                     canEdit={isAdmin}
@@ -4662,6 +4663,7 @@ function ClientDrawer(props: {
                 />
               ) : (
               <WaConversation
+                key={detail.id}
                 clientId={detail.id}
                 clientName={detail.name}
                 canEdit={isAdmin}
@@ -5545,6 +5547,10 @@ function IgConversation({ clientId, clientName, igUsername, refreshSignal = 0, v
   );
 }
 
+// Mesmo teto do backend (MAX_MESSAGES_LIMIT em routes/crmWhatsapp.ts)
+const WA_PAGINA = 50;
+const WA_LIMITE_MAX = 1000;
+
 function WaConversation({ clientId, clientName, canEdit, canSend, sendingOnBehalf = false, responsibleName, onAssumir, initialDraft = '', refreshSignal = 0, variant = 'inline' }: {
   clientId: string;
   clientName: string;
@@ -5568,6 +5574,14 @@ function WaConversation({ clientId, clientName, canEdit, canSend, sendingOnBehal
   // Servidor do WhatsApp não respondeu (stale) — diferente de "sem WhatsApp conectado"
   const [offline, setOffline] = useState(false);
   const [messages, setMessages] = useState<CrmWaMessage[]>([]);
+  // Quantas das mais recentes a conversa mostra; "Carregar anteriores" sobe de 50 em 50
+  // Em ref: o polling e o "Carregar anteriores" leem o valor atual sem recriar o load
+  const limiteRef = useRef(WA_PAGINA);
+  const [limite, setLimite] = useState(WA_PAGINA);
+  const [hasMore, setHasMore] = useState(false);
+  const [carregandoAntigas, setCarregandoAntigas] = useState(false);
+  // Altura da lista antes de entrarem as antigas: a rolagem fica onde estava, não pula pro fim
+  const alturaAntesRef = useRef<number | null>(null);
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
@@ -5595,13 +5609,14 @@ function WaConversation({ clientId, clientName, canEdit, canSend, sendingOnBehal
   const load = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
     try {
-      const res = await apiService.getCrmWhatsappMessages(clientId);
+      const res = await apiService.getCrmWhatsappMessages(clientId, limiteRef.current);
       const fora = res.data.stale === true;
       setOffline(fora);
       // Queda no meio do polling não apaga a conversa que já está na tela
       if (fora && silent) return;
       setAvailable(res.data.available);
       setMessages(res.data.messages);
+      setHasMore(res.data.hasMore === true);
     } catch {
       if (!silent) {
         setAvailable(false);
@@ -5616,6 +5631,14 @@ function WaConversation({ clientId, clientName, canEdit, canSend, sendingOnBehal
   useEffect(() => {
     if (isPanel) void load();
   }, [isPanel, load]);
+
+  const carregarAnteriores = () => {
+    alturaAntesRef.current = listRef.current?.scrollHeight ?? null;
+    limiteRef.current = Math.min(limiteRef.current + WA_PAGINA, WA_LIMITE_MAX);
+    setLimite(limiteRef.current);
+    setCarregandoAntigas(true);
+    void load(true).finally(() => setCarregandoAntigas(false));
+  };
 
   // Conversa ao vivo: refresh silencioso enquanto a seção está aberta
   // (fallback do stream SSE — quando o stream está de pé a atualização
@@ -5635,10 +5658,14 @@ function WaConversation({ clientId, clientName, canEdit, canSend, sendingOnBehal
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [refreshSignal]);
 
-  // Comportamento de chat: rola pro fim quando a conversa muda
+  // Comportamento de chat: rola pro fim quando a conversa muda — menos quando
+  // entraram as antigas, aí mantém na tela a mensagem que a pessoa estava lendo
   useEffect(() => {
     const el = listRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
+    if (!el) return;
+    const antes = alturaAntesRef.current;
+    alturaAntesRef.current = null;
+    el.scrollTop = antes !== null ? el.scrollHeight - antes : el.scrollHeight;
   }, [messages.length]);
 
   const send = async () => {
@@ -5823,6 +5850,17 @@ function WaConversation({ clientId, clientName, canEdit, canSend, sendingOnBehal
             >
               {/* Conversa curta fica junto do composer (chat cresce de baixo pra cima) */}
               {isPanel && <div className="flex-1" />}
+              {hasMore && limite < WA_LIMITE_MAX && (
+                <div className="flex justify-center pb-1">
+                  <button
+                    onClick={carregarAnteriores}
+                    disabled={carregandoAntigas}
+                    className="ui-btn ui-btn-secondary text-xs"
+                  >
+                    {carregandoAntigas ? 'Carregando…' : 'Carregar mensagens anteriores'}
+                  </button>
+                </div>
+              )}
               {messages.map((m) => (
                 <div key={m.id} id={`wa-msg-${m.id}`} className={`group flex items-center gap-1 ${m.fromMe ? 'justify-end' : 'justify-start'}`}>
                   {/* Botão responder: à esquerda nas minhas, à direita nas dela —

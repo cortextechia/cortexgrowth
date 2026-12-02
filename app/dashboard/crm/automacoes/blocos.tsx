@@ -384,6 +384,9 @@ export function ParamsPasso({ passo, stages, motivos, onChange }: {
           <Campo rotulo="Título">
             <input value={passo.title ?? ''} maxLength={200} onChange={(e) => onChange({ title: e.target.value })} style={inputStyle} />
           </Campo>
+          <p className="text-[12px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+            {'{nome}'} = nome completo do contato. Ex.: &quot;Lead sem resposta: {'{nome}'}&quot;
+          </p>
           <Campo rotulo="Tipo">
             <select value={passo.taskType ?? 'OUTRO'} onChange={(e) => onChange({ taskType: e.target.value })} style={inputStyle}>
               {['LIGAR', 'WHATSAPP', 'REUNIAO', 'EMAIL', 'OUTRO'].map((t) => <option key={t} value={t}>{t}</option>)}
