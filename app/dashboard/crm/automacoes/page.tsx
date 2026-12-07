@@ -207,6 +207,44 @@ export default function AutomacoesPage() {
 
       {toastEl}
 
+      {/* Origem pela frase do anúncio: pedido do Ruan (02/12) já atendido pelo Rastreio.
+          Aqui só aponta o caminho; vendedor não vê porque o Rastreio é de admin/gestor. */}
+      {!isVendedor && (
+        <section aria-label="Origem pela mensagem do anúncio" className="ui-card mb-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div style={{ flex: '1 1 420px' }}>
+              <h2 className="ui-h2">Quer marcar a origem pela mensagem que o cliente manda?</h2>
+              <p className="mt-1 text-sm" style={{ color: 'var(--text-secondary)' }}>
+                Isso não é um fluxo daqui: fica em <b style={{ color: 'var(--text-primary)' }}>CRM › Rastreio</b>. Cadastre
+                a frase pronta do anúncio e todo contato novo que chegar com ela entra com origem Meta (ou Google, ou Link da bio).
+              </p>
+            </div>
+            <a href="/dashboard/crm/criativos" className="ui-btn ui-btn-secondary">Abrir o Rastreio</a>
+          </div>
+          <details className="mt-3">
+            <summary className="cursor-pointer text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
+              Passo a passo
+            </summary>
+            <ol className="mt-2 flex list-decimal flex-col gap-1.5 pl-5 text-sm" style={{ color: 'var(--text-secondary)' }}>
+              <li>Em <b style={{ color: 'var(--text-primary)' }}>CRM › Rastreio</b>, clique em <b style={{ color: 'var(--text-primary)' }}>Novo criativo</b>.</li>
+              <li>Dê um nome que você reconheça depois, por exemplo &ldquo;Ação de fim de ano&rdquo;.</li>
+              <li>Em <b style={{ color: 'var(--text-primary)' }}>Frase que o cliente vai enviar</b>, cole o texto pronto do anúncio, por exemplo &ldquo;Olá, queria mais informações sobre as ofertas de final de ano&rdquo;.</li>
+              <li>Em <b style={{ color: 'var(--text-primary)' }}>Plataforma</b>, escolha de onde vem o anúncio e salve.</li>
+              <li>Tem várias mensagens diferentes? Crie um criativo para cada uma. Uma frase por criativo.</li>
+            </ol>
+            <p className="mt-3 text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Como o reconhecimento funciona</p>
+            <ul className="mt-1.5 flex list-disc flex-col gap-1.5 pl-5 text-sm" style={{ color: 'var(--text-secondary)' }}>
+              <li>Basta a mensagem do cliente <b style={{ color: 'var(--text-primary)' }}>conter</b> a frase. Maiúscula, acento e pontuação não importam, e ele pode escrever algo antes ou depois.</li>
+              <li>Vale só para <b style={{ color: 'var(--text-primary)' }}>contato novo</b>: a origem é decidida quando o card nasce. Card que já existe não muda.</li>
+              <li>A frase precisa ter algumas palavras. &ldquo;Oi&rdquo; ou &ldquo;Olá&rdquo; são recusados, porque marcariam todo mundo.</li>
+              <li>Duas frases não podem ser uma dentro da outra. Se o cliente mandar uma frase que casa com duas, ninguém saberia qual anúncio foi.</li>
+              <li>Se o cliente apagar ou reescrever o texto pronto, a frase não é reconhecida. Anúncio de WhatsApp da Meta (Click-to-WhatsApp) é reconhecido pelo próprio anúncio, mesmo sem a frase.</li>
+              <li>Também vale cadastrar a mensagem padrão da Meta já com o nome da empresa, por exemplo &ldquo;Olá, [nome da empresa]! Posso ter mais informações sobre isso?&rdquo;.</li>
+            </ul>
+          </details>
+        </section>
+      )}
+
       {falhas.map((f) => (
         <div key={f.auto.id} className="mb-3 flex flex-wrap items-center gap-3 rounded-2xl px-4 py-3"
           style={{ background: 'var(--bg-surface)', border: '1px solid var(--border)' }}>
