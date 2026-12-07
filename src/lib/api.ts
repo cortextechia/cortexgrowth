@@ -343,6 +343,11 @@ class ApiService {
     return response.data;
   }
 
+  async updateAttendanceContext(attendanceContext: import('@/types').AttendanceContext | null): Promise<{ success: boolean; message: string; data: import('@/types').Account }> {
+    const response = await this.client.put('/auth/account/attendance-context', { attendanceContext });
+    return response.data;
+  }
+
   async updateAvatar(avatar: string | null): Promise<{ success: boolean; message: string; data: import('@/types').Account }> {
     const response = await this.client.put('/auth/account/avatar', { avatar });
     return response.data;

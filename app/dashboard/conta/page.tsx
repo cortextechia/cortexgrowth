@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import AvisosNoCelular from '@/components/AvisosNoCelular';
 import { apiService } from '@/lib/api';
 import { useAuth } from '@/context/AuthContext';
-import type { Account } from '@/types';
+import { UserRole, type Account, type AttendanceContext, type AttendanceField } from '@/types';
 
 /**
  * Minha conta — os dados da PESSOA logada (não da empresa; isso é o "Perfil da empresa").
@@ -237,6 +237,127 @@ function SecaoDados({ conta, onConta }: { conta: Account; onConta: (c: Account) 
           <button type="submit" className="ui-btn ui-btn-primary" disabled={salvando || !mudou || nome.trim().length < 2}>
             {salvando ? 'Salvando…' : 'Salvar'}
           </button>
+        </div>
+      </form>
+      <AvisoLinha aviso={aviso} />
+    </section>
+  );
+}
+
+// ─── Seu atendimento ──────────────────────────────────────────────────────────
+// Pedido do Ruan (02/12/2026): a análise de qualidade por IA julgava todo mundo pela mesma
+// régua. Quem atende escreve aqui como é o atendimento dele; a análise lê junto.
+
+const CONTEXTO_MAX = 1000; // espelha ATTENDANCE_MAX_CHARS do backend
+
+const PERGUNTAS: { campo: AttendanceField; pergunta: string; dica: string; exemplo: string }[] = [
+  {
+    campo: 'atende',
+    pergunta: 'Que clientes você atende?',
+    dica: 'Tipo de cliente, produto ou forma de pagamento que fica com você.',
+    exemplo: 'Ex.: só clientes que vão comprar no boleto. Pedidos para obra, acima de 50 sacos.',
+  },
+  {
+    campo: 'requisitos',
+    pergunta: 'O que o cliente precisa ter para você seguir com ele?',
+    dica: 'As condições para a venda andar.',
+    exemplo: 'Ex.: ficha aprovada no financeiro, CNPJ ativo, entrega dentro da nossa região.',
+  },
+  {
+    campo: 'encerra',
+    pergunta: 'Quando é normal você encerrar o atendimento?',
+    dica: 'Assim a análise não conta isso como descaso.',
+    exemplo: 'Ex.: quando a ficha é reprovada, aviso o cliente e encerro.',
+  },
+  {
+    campo: 'roteiro',
+    pergunta: 'Como costuma ser o seu atendimento?',
+    dica: 'Os passos que você segue, do primeiro contato até fechar.',
+    exemplo: 'Ex.: cumprimento, pergunto a obra e a quantidade, mando o orçamento e retorno no dia seguinte.',
+  },
+  {
+    campo: 'outros',
+    pergunta: 'Mais alguma coisa que a análise deveria saber?',
+    dica: 'Opcional.',
+    exemplo: 'Ex.: orçamento acima de R$ 20.000,00 eu passo para o gerente fechar.',
+  },
+];
+
+const textosDe = (ctx: AttendanceContext | null): Record<AttendanceField, string> =>
+  Object.fromEntries(PERGUNTAS.map((p) => [p.campo, ctx?.[p.campo] ?? ''])) as Record<AttendanceField, string>;
+
+function SecaoAtendimento({ conta, onConta }: { conta: Account; onConta: (c: Account) => void }) {
+  const [textos, setTextos] = useState(() => textosDe(conta.attendanceContext));
+  const [salvando, setSalvando] = useState(false);
+  const [aviso, setAviso] = useState<Aviso>(null);
+
+  const salvos = textosDe(conta.attendanceContext);
+  const mudou = PERGUNTAS.some((p) => textos[p.campo].trim() !== salvos[p.campo]);
+  const respondidas = PERGUNTAS.filter((p) => textos[p.campo].trim()).length;
+  const longo = PERGUNTAS.some((p) => textos[p.campo].length > CONTEXTO_MAX);
+
+  const salvar = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSalvando(true);
+    setAviso(null);
+    try {
+      const corpo = Object.fromEntries(PERGUNTAS.map((p) => [p.campo, textos[p.campo].trim()])) as AttendanceContext;
+      const r = await apiService.updateAttendanceContext(corpo);
+      onConta(r.data);
+      setTextos(textosDe(r.data.attendanceContext));
+      setAviso({ tom: 'ok', texto: r.message });
+    } catch (err) {
+      setAviso({ tom: 'erro', texto: msgErro(err, 'Não foi possível salvar agora. Tente de novo.') });
+    } finally {
+      setSalvando(false);
+    }
+  };
+
+  return (
+    <section className="ui-card">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="ui-h2">Seu atendimento</h2>
+        <span className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
+          {respondidas} de {PERGUNTAS.length} respondidas
+        </span>
+      </div>
+      <p className="text-sm mt-1" style={{ color: 'var(--text-secondary)' }}>
+        A análise de atendimento por IA lê o que você escrever aqui e avalia você pela sua função.
+        Se você só atende um tipo de cliente ou encerra a conversa por uma regra da empresa,
+        conte aqui e isso não pesa contra você.
+      </p>
+
+      <form onSubmit={salvar} className="flex flex-col gap-5 mt-5">
+        {PERGUNTAS.map((p) => {
+          const n = textos[p.campo].length;
+          return (
+            <label key={p.campo} className="flex flex-col gap-1.5">
+              <span className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>{p.pergunta}</span>
+              <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>{p.dica}</span>
+              <textarea
+                value={textos[p.campo]}
+                onChange={(e) => setTextos((t) => ({ ...t, [p.campo]: e.target.value }))}
+                placeholder={p.exemplo}
+                rows={3}
+                style={{ ...inputStyle, resize: 'vertical', lineHeight: 1.5 }}
+              />
+              {n > CONTEXTO_MAX * 0.8 && (
+                <span className="text-xs self-end" style={{ color: n > CONTEXTO_MAX ? 'var(--badge-error-text)' : 'var(--text-secondary)' }}>
+                  {n} / {CONTEXTO_MAX}
+                </span>
+              )}
+            </label>
+          );
+        })}
+        <div className="flex flex-wrap items-center gap-3">
+          <button type="submit" className="ui-btn ui-btn-primary" disabled={salvando || !mudou || longo}>
+            {salvando ? 'Salvando…' : 'Salvar'}
+          </button>
+          {longo && (
+            <span className="text-xs" style={{ color: 'var(--badge-error-text)' }}>
+              Cada resposta pode ter até {CONTEXTO_MAX} caracteres.
+            </span>
+          )}
         </div>
       </form>
       <AvisoLinha aviso={aviso} />
@@ -532,6 +653,7 @@ export default function MinhaContaPage() {
         <p className="ui-sub">Seus dados de acesso. O que é da empresa fica em Perfil da empresa.</p>
       </header>
       <SecaoDados conta={conta} onConta={setConta} />
+      {conta.role !== UserRole.TRAFFIC_MANAGER && <SecaoAtendimento conta={conta} onConta={setConta} />}
       <SecaoEmail conta={conta} onConta={setConta} />
       <SecaoSenha conta={conta} onTrocou={() => void carregar()} />
       <SecaoAparelhos conta={conta} onSaiu={() => void carregar()} />

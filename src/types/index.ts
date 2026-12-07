@@ -79,7 +79,12 @@ export interface Account {
   sessions: number;
   createdAt: string;
   lastLoginAt: string | null;
+  /** Contexto do atendimento (Minha conta) — vai para a análise de qualidade por IA. null = vazio. */
+  attendanceContext: AttendanceContext | null;
 }
+
+export type AttendanceField = 'atende' | 'requisitos' | 'encerra' | 'roteiro' | 'outros';
+export type AttendanceContext = Partial<Record<AttendanceField, string>>;
 
 // ===== ORGANIZAÇÃO =====
 export interface Organization {
