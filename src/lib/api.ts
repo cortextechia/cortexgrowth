@@ -1067,6 +1067,28 @@ class ApiService {
     return response.data;
   }
 
+  // ─── Histórico de faturamento (antes × depois do Growth) ────────────────────
+
+  async getRevenueHistory(): Promise<{ success: boolean; data: import('@/types').RevenueHistoryData }> {
+    const response = await this.client.get('/revenue-history');
+    return response.data;
+  }
+
+  async saveRevenueHistoryMonth(year: number, month: number, revenue: number): Promise<{ success: boolean; data: import('@/types').RevenueHistoryData }> {
+    const response = await this.client.put(`/revenue-history/${year}/${month}`, { revenue });
+    return response.data;
+  }
+
+  async deleteRevenueHistoryMonth(year: number, month: number): Promise<{ success: boolean; data: import('@/types').RevenueHistoryData }> {
+    const response = await this.client.delete(`/revenue-history/${year}/${month}`);
+    return response.data;
+  }
+
+  async saveRevenueHistoryStart(year: number, month: number): Promise<{ success: boolean; data: import('@/types').RevenueHistoryData }> {
+    const response = await this.client.put('/revenue-history/start', { year, month });
+    return response.data;
+  }
+
   // ─── Meta de faturamento mensal ─────────────────────────────────────────────
 
   async getRevenueGoals(): Promise<{ success: boolean; data: import('@/types').RevenueGoal[] }> {

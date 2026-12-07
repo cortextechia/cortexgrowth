@@ -17,6 +17,7 @@ import {
   type ChartConfiguration,
 } from 'chart.js';
 import type { HistoricoPoint } from '@/types';
+import { HistoricoFaturamento } from '@/components/HistoricoFaturamento';
 
 Chart.register(CategoryScale, LinearScale, BarController, BarElement, LineController, LineElement, PointElement, Tooltip);
 
@@ -307,6 +308,9 @@ export function Evolucao() {
 
   return (
     <div className="space-y-6">
+
+      {/* Faturamento lançado à mão: antes × depois da entrada no Growth (independe do período abaixo). */}
+      <HistoricoFaturamento />
 
       {/* Header */}
       <div className="flex flex-wrap items-end justify-between gap-3">

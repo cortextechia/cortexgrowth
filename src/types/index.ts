@@ -1499,3 +1499,22 @@ export interface CourtesyLink {
   organizationName?: string | null;
   link: string | null;
 }
+
+// Histórico de faturamento (antes × depois do Growth) — /api/revenue-history
+export interface RevenueHistoryMonth {
+  year: number;
+  month: number;
+  revenue: number;
+  afterStart: boolean;
+  /** Contra o mesmo mês do ano anterior (%), null sem o mês anterior ou com ele em R$ 0. */
+  yoyPct: number | null;
+}
+
+export interface RevenueHistoryData {
+  start: { year: number; month: number; isDefault: boolean };
+  months: RevenueHistoryMonth[];
+  before: { count: number; average: number | null };
+  after: { count: number; average: number | null };
+  growthPct: number | null;
+  windowStart: { year: number; month: number };
+}
