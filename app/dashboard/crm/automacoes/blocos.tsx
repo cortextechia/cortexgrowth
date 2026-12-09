@@ -75,6 +75,8 @@ export const BLOCKS: Record<string, BlockDef> = {
 export const KIND_LABEL: Record<Kind, string> = { trigger: 'QUANDO', action: 'AÇÃO', control: 'ESPERA', condition: 'SE' };
 
 export const TRIGGER_IDS: CrmAutomationTrigger[] = ['NEW_LEAD', 'STAGE_ENTERED', 'STAGE_IDLE', 'NO_REPLY', 'LEAD_SILENT', 'SALE_WON', 'SALE_LOST'];
+const MAX_MSGS = 3;
+
 export const ACTION_IDS: CrmAutomationStepType[] = ['SEND_MESSAGE', 'MOVE_STAGE', 'ASSIGN', 'ADD_TAG', 'CREATE_TASK', 'SET_FOLLOWUP', 'ADD_NOTE', 'DISCARD'];
 // Vendedor não tem "Atribuir responsável": a automação dele só age nos cards dele,
 // e passar o card para outro é decisão da empresa (o backend recusa igual).
@@ -666,15 +668,18 @@ export function checarFluxo(editor: Editor, stages: CrmStage[]): Aviso[] {
     texto: 'Enviar mensagem só vale nos gatilhos "Lead novo chegou" e "Lead não respondeu". Nos outros, o robô falaria no meio de uma conversa que um vendedor está tocando.',
   });
   const p = separar(editor.steps);
-  const nMsg = (l: CrmAutomationStep[]) => l.filter((s) => s.type === 'SEND_MESSAGE').length;
-  const umaPorCaminho = p.cond
-    ? nMsg(p.main) + nMsg(p.sim) <= 1 && nMsg(p.main) + nMsg(p.nao) <= 1
-    : msgs.length <= 1;
-  if (!umaPorCaminho) out.push({
+  // Até 3 mensagens por caminho, sem espera entre elas (mesma regra do backend).
+  const caminhos = p.cond ? [[...p.main, ...p.sim], [...p.main, ...p.nao]] : [editor.steps];
+  const idxMsg = (l: CrmAutomationStep[]) => l.flatMap((s, k) => (s.type === 'SEND_MESSAGE' ? [k] : []));
+  if (caminhos.some((l) => idxMsg(l).length > MAX_MSGS)) out.push({
     nivel: 'err',
     texto: p.cond
-      ? 'Uma mensagem por caminho: o lead passa pelo "Sim" ou pelo "Não", e em cada um só cabe uma.'
-      : 'Uma mensagem por automação. Para outra mensagem, crie outra automação (ex.: "Lead não respondeu em 24h").',
+      ? `Até ${MAX_MSGS} mensagens por caminho: o lead passa pelo "Sim" ou pelo "Não".`
+      : `Até ${MAX_MSGS} mensagens por automação. Para mais, crie outra automação (ex.: "Lead não respondeu em 24h").`,
+  });
+  if (caminhos.some((l) => { const k = idxMsg(l); return k.length > 1 && l.slice(k[0], k.at(-1)).some((s) => s.type === 'WAIT'); })) out.push({
+    nivel: 'err',
+    texto: 'Sem espera entre as mensagens: elas saem uma atrás da outra. Para mandar depois, crie outra automação (ex.: "Lead não respondeu em 24h").',
   });
   if (editor.steps.filter((s) => s.type === 'CONDITION').length > 1) out.push({ nivel: 'err', texto: 'Uma condição por automação.' });
   if (p.cond) {
