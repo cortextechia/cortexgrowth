@@ -1420,7 +1420,21 @@ export interface ReportConfig {
   notes?: string;
   /** Texto livre com variáveis — preenchido, substitui o modelo padrão. */
   template?: string;
+  /** Período dos dados; ausente = regra da frequência (`lib/reportPeriod.ts` no backend). */
+  period?: ReportPeriod;
+  /** Só com CUSTOM: AAAA-MM-DD, os dois inclusos. */
+  periodFrom?: string;
+  periodTo?: string;
+  /** Não envia em feriado nacional. */
+  skipHolidays?: boolean;
 }
+
+export type ReportPeriod =
+  | 'TODAY' | 'YESTERDAY'
+  | 'THIS_WEEK_SUN' | 'THIS_WEEK_MON' | 'LAST_WEEK_SUN' | 'LAST_WEEK_MON'
+  | 'THIS_MONTH' | 'LAST_MONTH'
+  | 'LAST_3' | 'LAST_7' | 'LAST_14' | 'LAST_30' | 'LAST_90'
+  | 'CUSTOM';
 
 export interface ReportSchedule {
   id: string;

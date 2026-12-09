@@ -7,7 +7,7 @@ import { useAuth } from '@/context/AuthContext';
 import { apiService } from '@/lib/api';
 import { usePlano } from '@/hooks/useApi';
 import { IconeCadeado } from '@/components/RecursoBloqueado';
-import type { ReportSchedule, ReportConfig, ChannelType, ReportFrequency, AlertConfig, AnomalyRuleId } from '@/types';
+import type { ReportSchedule, ReportConfig, ReportPeriod, ChannelType, ReportFrequency, AlertConfig, AnomalyRuleId } from '@/types';
 
 // ─── Ícones (traço fino, herdam a cor do texto) ───────────────────────────────
 
@@ -496,6 +496,62 @@ const DAY_NAMES = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 const HOURS = Array.from({ length: 24 }, (_, i) => i);
 const pad2 = (n: number) => String(n).padStart(2, '0');
 
+// Período dos dados (ordem e nomes do exemplo que o Ruan mandou). Sem período = regra da frequência.
+const PERIOD_OPTIONS: { value: ReportPeriod; label: string }[] = [
+  { value: 'TODAY', label: 'Hoje' },
+  { value: 'YESTERDAY', label: 'Dia anterior' },
+  { value: 'THIS_WEEK_SUN', label: 'Essa semana (Dom – Hoje)' },
+  { value: 'THIS_WEEK_MON', label: 'Essa semana (Seg – Hoje)' },
+  { value: 'LAST_WEEK_SUN', label: 'Última semana (Dom – Sáb)' },
+  { value: 'LAST_WEEK_MON', label: 'Última semana (Seg – Dom)' },
+  { value: 'THIS_MONTH', label: 'Esse mês' },
+  { value: 'LAST_MONTH', label: 'Último mês' },
+  { value: 'LAST_3', label: 'Últimos 3 dias' },
+  { value: 'LAST_7', label: 'Últimos 7 dias' },
+  { value: 'LAST_14', label: 'Últimos 14 dias' },
+  { value: 'LAST_30', label: 'Últimos 30 dias' },
+  { value: 'LAST_90', label: 'Últimos 90 dias' },
+  { value: 'CUSTOM', label: 'Período personalizado' },
+];
+const PERIOD_INCLUI_HOJE: ReportPeriod[] = ['TODAY', 'THIS_WEEK_SUN', 'THIS_WEEK_MON', 'THIS_MONTH'];
+/** O que o relatório usa quando não há período escolhido (`buildRanges` no backend). */
+const PADRAO_DA_FREQUENCIA: Record<ReportFrequency, string> = {
+  DAILY: 'dia anterior', WEEKLY: 'últimos 7 dias', BIWEEKLY: 'últimas 2 semanas', MONTHLY: 'do dia 1 até hoje',
+};
+const isoDia = (d: Date) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+const diaBr = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
+
+function periodLabel(c: ReportConfig | undefined, frequency: ReportFrequency): string {
+  if (c?.period === 'CUSTOM' && c.periodFrom && c.periodTo) return `${diaBr(c.periodFrom)} a ${diaBr(c.periodTo)}`;
+  const opt = PERIOD_OPTIONS.find((o) => o.value === c?.period);
+  if (opt) return opt.label;
+  const padrao = PADRAO_DA_FREQUENCIA[frequency];
+  return padrao.charAt(0).toUpperCase() + padrao.slice(1);
+}
+
+function semCampos(c: ReportConfig, keys: (keyof ReportConfig)[]): ReportConfig {
+  const novo = { ...c };
+  for (const k of keys) delete novo[k];
+  return novo;
+}
+
+/** Mesma lista do backend (`isNationalHoliday` em lib/reportPeriod.ts) — se mudar lá, muda aqui. */
+function feriadoNacional(d: Date): boolean {
+  const md = `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+  if (['01-01', '04-21', '05-01', '09-07', '10-12', '11-02', '11-15', '11-20', '12-25'].includes(md)) return true;
+  // Páscoa (Meeus/Jones/Butcher) → Carnaval (−48, −47), Sexta-feira Santa (−2), Corpus Christi (+60)
+  const y = d.getFullYear();
+  const a = y % 19, b = Math.floor(y / 100), c = y % 100;
+  const dd = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25);
+  const g = Math.floor((b - f + 1) / 3), h = (19 * a + b - dd - g + 15) % 30;
+  const i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7;
+  const m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const mes = Math.floor((h + l - 7 * m + 114) / 31) - 1;
+  const dia = ((h + l - 7 * m + 114) % 31) + 1;
+  const alvo = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  return [-48, -47, -2, 60].some((n) => new Date(y, mes, dia + n).getTime() === alvo);
+}
+
 function describeSchedule(s: ReportSchedule): string {
   const h = `${pad2(s.hour)}:00`;
   if (s.frequency === 'DAILY') return `Todo dia às ${h}`;
@@ -539,6 +595,7 @@ function destinationKind(s: Pick<ReportSchedule, 'channelType' | 'destination'>)
 
 /** Mesma regra do agendador (`shouldRunNow` em reportScheduler.ts) — se mudar lá, muda aqui. */
 function runsOnDay(s: ReportSchedule, d: Date): boolean {
+  if (s.reportConfig?.skipHolidays && feriadoNacional(d)) return false;
   switch (s.frequency) {
     case 'DAILY': return true;
     case 'WEEKLY': return d.getDay() === (s.dayOfWeek ?? 1);
@@ -1241,13 +1298,17 @@ function MessageEditor({ frequency, config, onChange, wide = false }: {
   const custom = typeof config.template === 'string';
   const template = config.template ?? '';
 
+  // Valores das variáveis no período escolhido (personalizado incompleto: a API recusa e fica o anterior)
+  const { period, periodFrom, periodTo } = config;
   useEffect(() => {
     let alive = true;
-    apiService.getReportMessageTemplate(frequency)
+    apiService.getReportMessageTemplate(frequency, {
+      ...(period ? { period } : {}), ...(periodFrom ? { periodFrom } : {}), ...(periodTo ? { periodTo } : {}),
+    })
       .then(({ data }) => { if (alive) setMeta(data); })
       .catch(() => { /* sem as variáveis o modelo padrão continua funcionando */ });
     return () => { alive = false; };
-  }, [frequency]);
+  }, [frequency, period, periodFrom, periodTo]);
 
   // Modelo padrão: quem monta o texto é o backend — prévia com espera curta entre cliques
   const stdKey = custom ? '' : JSON.stringify(config);
@@ -1485,6 +1546,68 @@ interface CreateModalProps {
   onCreated: () => void;
 }
 
+function PeriodFields({ frequency, config, onChange }: {
+  frequency: ReportFrequency;
+  config: ReportConfig;
+  onChange: (config: ReportConfig) => void;
+}) {
+  const p = config.period;
+  const hoje = new Date();
+  const hojeIso = isoDia(hoje);
+  const escolher = (v: string) => {
+    if (!v) return onChange(semCampos(config, ['period', 'periodFrom', 'periodTo']));
+    if (v === 'CUSTOM') {
+      return onChange({
+        ...config, period: 'CUSTOM',
+        periodFrom: config.periodFrom ?? isoDia(new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate() - 7)),
+        periodTo: config.periodTo ?? isoDia(new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate() - 1)),
+      });
+    }
+    onChange({ ...semCampos(config, ['periodFrom', 'periodTo']), period: v as ReportPeriod });
+  };
+  const incluiHoje = (p && PERIOD_INCLUI_HOJE.includes(p)) || (p === 'CUSTOM' && config.periodTo === hojeIso);
+
+  return (
+    <div className="space-y-3">
+      <div>
+        <span style={labelStyle}>Período dos dados</span>
+        <select style={{ ...inputStyle, cursor: 'pointer' }} value={p ?? ''} onChange={(e) => escolher(e.target.value)}>
+          <option value="">Pela frequência: {PADRAO_DA_FREQUENCIA[frequency]}</option>
+          {PERIOD_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+        </select>
+      </div>
+      {p === 'CUSTOM' && (
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <span style={labelStyle}>De</span>
+            <input type="date" style={inputStyle} max={config.periodTo ?? hojeIso} value={config.periodFrom ?? ''}
+              onChange={(e) => onChange({ ...config, periodFrom: e.target.value })} />
+          </div>
+          <div>
+            <span style={labelStyle}>Até</span>
+            <input type="date" style={inputStyle} min={config.periodFrom} max={hojeIso} value={config.periodTo ?? ''}
+              onChange={(e) => onChange({ ...config, periodTo: e.target.value })} />
+          </div>
+        </div>
+      )}
+      {(incluiHoje || p === 'CUSTOM') && (
+        <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+          {p === 'CUSTOM' && 'Todo envio repete essas mesmas datas. '}
+          {incluiHoje && 'Inclui o dia de hoje: os números dos anúncios são buscados na hora do envio.'}
+        </p>
+      )}
+      <div className="flex items-center justify-between gap-3 pt-1">
+        <span className="min-w-0">
+          <span className="block text-xs font-semibold" style={{ color: 'var(--text-primary)' }}>Não enviar em feriados</span>
+          <span className="block text-[11px]" style={{ color: 'var(--text-secondary)' }}>Feriados nacionais, com Carnaval e Corpus Christi. Estaduais e municipais não entram.</span>
+        </span>
+        <button type="button" role="switch" aria-checked={!!config.skipHolidays} aria-label="Não enviar em feriados"
+          onClick={() => onChange({ ...config, skipHolidays: !config.skipHolidays })} className="ui-switch shrink-0" />
+      </div>
+    </div>
+  );
+}
+
 function CreateModal({ onClose, onCreated }: CreateModalProps) {
   const [channel, setChannel] = useState<ChannelType>('TELEGRAM');
   const [destination, setDestination] = useState('');
@@ -1633,6 +1756,9 @@ function CreateModal({ onClose, onCreated }: CreateModalProps) {
               </div>
             )}
           </div>
+          <div className="mt-3">
+            <PeriodFields frequency={frequency} config={reportConfig} onChange={setReportConfig} />
+          </div>
         </section>
 
         <section>
@@ -1667,13 +1793,16 @@ function ReportConfigModal({ schedule, onClose, onSaved }: {
   };
 
   return (
-    <Modal title="Mensagem do relatório" width={880}
+    <Modal title="Período e mensagem" width={880}
       sub={`${schedule.destinationName} · ${destinationKind(schedule)} · ${FREQ_LABELS[schedule.frequency]}`}
       onClose={onClose}
       footer={<>
         <button onClick={onClose} className="ui-btn ui-btn-secondary ui-btn-sm flex-1">Cancelar</button>
-        <button onClick={handleSave} disabled={saving} className="ui-btn ui-btn-primary ui-btn-sm flex-1">{saving ? 'Salvando...' : 'Salvar mensagem'}</button>
+        <button onClick={handleSave} disabled={saving} className="ui-btn ui-btn-primary ui-btn-sm flex-1">{saving ? 'Salvando...' : 'Salvar'}</button>
       </>}>
+      <div className="mb-5" style={{ maxWidth: 420 }}>
+        <PeriodFields frequency={schedule.frequency} config={config} onChange={setConfig} />
+      </div>
       <MessageEditor frequency={schedule.frequency} config={config} onChange={setConfig} wide />
       {error && <p className="text-xs mt-3" style={{ color: 'var(--badge-error-text)' }}>{error}</p>}
     </Modal>
@@ -1798,7 +1927,11 @@ function ScheduleCard({ schedule, onToggle, onDelete, onSendNow, onRefresh }: {
 
       <div className="ui-inset px-3 py-2.5 flex items-center gap-2.5">
         <span style={{ color: 'var(--text-secondary)' }}><Icon name="calendar" size={14} /></span>
-        <span className="text-xs font-semibold flex-1 min-w-0 truncate" style={{ color: 'var(--text-primary)' }}>{describeSchedule(schedule)}</span>
+        <span className="text-xs font-semibold flex-1 min-w-0 truncate" style={{ color: 'var(--text-primary)' }}
+          title={`Dados: ${periodLabel(schedule.reportConfig, schedule.frequency)}${schedule.reportConfig?.skipHolidays ? ' · não envia em feriados' : ''}`}>
+          {describeSchedule(schedule)}
+          <span className="font-normal" style={{ color: 'var(--text-secondary)' }}> · dados: {periodLabel(schedule.reportConfig, schedule.frequency).toLowerCase()}</span>
+        </span>
         <span className="ui-badge ui-badge-tint">{FREQ_LABELS[schedule.frequency].toUpperCase()}</span>
       </div>
 
@@ -1821,8 +1954,8 @@ function ScheduleCard({ schedule, onToggle, onDelete, onSendNow, onRefresh }: {
         <button onClick={() => setShowDestination(true)} className="ui-btn ui-btn-secondary ui-btn-sm flex-1" title="Trocar o destinatário">
           <Icon name={kind === 'Grupo' ? 'group' : 'user'} size={14} /> Destino
         </button>
-        <button onClick={() => setShowConfig(true)} className="ui-btn ui-btn-secondary ui-btn-sm flex-1" title="Editar a mensagem">
-          <Icon name="edit" size={14} /> Mensagem
+        <button onClick={() => setShowConfig(true)} className="ui-btn ui-btn-secondary ui-btn-sm flex-1" title="Período dos dados e mensagem">
+          <Icon name="edit" size={14} /> Editar
         </button>
         <button onClick={handleDelete} className="ui-btn ui-btn-danger ui-btn-sm" aria-label="Remover agendamento" title="Remover">
           <Icon name="trash" size={14} />

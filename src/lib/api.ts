@@ -879,8 +879,8 @@ class ApiService {
   }
 
   /** Variáveis da mensagem personalizada (com o valor atual de cada uma) + texto pronto. */
-  async getReportMessageTemplate(frequency: string): Promise<{ success: boolean; data: { preset: string; variables: { key: string; label: string; value: string; group?: 'geral' | 'meta' | 'google'; legacy?: boolean }[] } }> {
-    const response = await this.client.get('/report-schedules/message-template', { params: { frequency } });
+  async getReportMessageTemplate(frequency: string, period?: Pick<ReportConfig, 'period' | 'periodFrom' | 'periodTo'>): Promise<{ success: boolean; data: { preset: string; variables: { key: string; label: string; value: string; group?: 'geral' | 'meta' | 'google'; legacy?: boolean }[] } }> {
+    const response = await this.client.get('/report-schedules/message-template', { params: { frequency, ...period } });
     return response.data;
   }
 
