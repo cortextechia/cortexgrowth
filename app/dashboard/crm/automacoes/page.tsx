@@ -19,10 +19,11 @@ import {
 } from './blocos';
 import FluxoCanvas from './FluxoCanvas';
 
-type Grupo = 'todos' | 'novo' | 'etapa' | 'silencio' | 'venda';
+type Grupo = 'todos' | 'novo' | 'mensagem' | 'etapa' | 'silencio' | 'venda';
 const GRUPOS: { id: Grupo; label: string; triggers: CrmAutomationTrigger[] }[] = [
   { id: 'todos',    label: 'Todos',        triggers: [] },
   { id: 'novo',     label: 'Lead novo',    triggers: ['NEW_LEAD'] },
+  { id: 'mensagem', label: 'Mensagem',     triggers: ['MESSAGE_CONTAINS'] },
   { id: 'etapa',    label: 'Etapa',        triggers: ['STAGE_ENTERED', 'STAGE_IDLE'] },
   { id: 'silencio', label: 'Sem resposta', triggers: ['NO_REPLY', 'LEAD_SILENT'] },
   { id: 'venda',    label: 'Venda',        triggers: ['SALE_WON', 'SALE_LOST'] },

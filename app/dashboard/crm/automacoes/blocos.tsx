@@ -59,6 +59,7 @@ export const BLOCKS: Record<string, BlockDef> = {
   LEAD_SILENT:   { kind: 'trigger', icon: 'quiet', label: 'Lead não respondeu' },
   SALE_WON:      { kind: 'trigger', icon: 'check', label: 'Venda ganha' },
   SALE_LOST:     { kind: 'trigger', icon: 'cross', label: 'Venda perdida' },
+  MESSAGE_CONTAINS: { kind: 'trigger', icon: 'note', label: 'Mensagem contém…' },
 
   MOVE_STAGE:    { kind: 'action',  icon: 'cols',  label: 'Mover para etapa' },
   ASSIGN:        { kind: 'action',  icon: 'user',  label: 'Atribuir responsável' },
@@ -74,7 +75,17 @@ export const BLOCKS: Record<string, BlockDef> = {
 };
 export const KIND_LABEL: Record<Kind, string> = { trigger: 'QUANDO', action: 'AÇÃO', control: 'ESPERA', condition: 'SE' };
 
-export const TRIGGER_IDS: CrmAutomationTrigger[] = ['NEW_LEAD', 'STAGE_ENTERED', 'STAGE_IDLE', 'NO_REPLY', 'LEAD_SILENT', 'SALE_WON', 'SALE_LOST'];
+export const TRIGGER_IDS: CrmAutomationTrigger[] = ['NEW_LEAD', 'MESSAGE_CONTAINS', 'STAGE_ENTERED', 'STAGE_IDLE', 'NO_REPLY', 'LEAD_SILENT', 'SALE_WON', 'SALE_LOST'];
+
+/** Quem escreveu a mensagem que o gatilho "Mensagem contém…" lê. */
+export const QUEM_FALA: { id: 'LEAD' | 'SELLER' | 'ANY'; label: string; frase: string }[] = [
+  { id: 'LEAD',   label: 'Do lead',            frase: 'o lead' },
+  { id: 'SELLER', label: 'Do vendedor',        frase: 'o vendedor' },
+  { id: 'ANY',    label: 'Do lead ou vendedor', frase: 'o lead ou o vendedor' },
+];
+const palavras = (cfg: Record<string, unknown>) =>
+  (Array.isArray(cfg.words) ? (cfg.words as string[]) : []).map((w) => w.trim()).filter(Boolean);
+const quemFala = (cfg: Record<string, unknown>) => QUEM_FALA.find((q) => q.id === cfg.from) ?? QUEM_FALA[0]!;
 const MAX_MSGS = 3;
 
 export const ACTION_IDS: CrmAutomationStepType[] = ['SEND_MESSAGE', 'MOVE_STAGE', 'ASSIGN', 'ADD_TAG', 'CREATE_TASK', 'SET_FOLLOWUP', 'ADD_NOTE', 'DISCARD'];
@@ -164,6 +175,16 @@ export const RECEITAS: Receita[] = [
     cfg: () => ({ hours: 24 }),
     steps: () => [
       { type: 'SEND_MESSAGE', message: 'Oi {nome}, conseguiu ver minha mensagem? Fico à disposição.' },
+    ],
+  },
+  {
+    nome: 'Pediu orçamento, o card anda',
+    descricao: 'O lead escreve "orçamento" ou "quanto custa" e o card vai sozinho para a etapa de orçamento, com tarefa para o vendedor.',
+    trigger: 'MESSAGE_CONTAINS',
+    cfg: () => ({ words: ['orçamento', 'quanto custa', 'preço', 'valor'], from: 'LEAD' }),
+    steps: (s) => [
+      { type: 'MOVE_STAGE', stageId: s[Math.min(1, s.length - 1)]?.id },
+      { type: 'CREATE_TASK', title: 'Enviar orçamento', dueInDays: 0, taskType: 'WHATSAPP' },
     ],
   },
   {
@@ -342,6 +363,27 @@ export function ParamsGatilho({ trigger, cfg, stages, onChange }: {
           Também quem volta a falar (fora do funil, 7+ dias calado)
         </label>
       )}
+      {trigger === 'MESSAGE_CONTAINS' && (
+        <>
+          <Campo rotulo="Palavras ou frases (separe por vírgula)">
+            {/* Guarda o texto como foi digitado (split sem limpar): o join devolve
+                exatamente o que está na caixa. O backend corta espaço e vazio. */}
+            <textarea rows={2} maxLength={1200} value={(Array.isArray(cfg.words) ? (cfg.words as string[]) : []).join(',')}
+              placeholder="orçamento, quanto custa, preço"
+              onChange={(e) => set({ words: e.target.value === '' ? [] : e.target.value.split(',') })}
+              style={{ ...inputStyle, resize: 'vertical' }} />
+          </Campo>
+          <Campo rotulo="Mensagem de quem">
+            <select value={quemFala(cfg).id} onChange={(e) => set({ from: e.target.value })} style={inputStyle}>
+              {QUEM_FALA.map((q) => <option key={q.id} value={q.id}>{q.label}</option>)}
+            </select>
+          </Campo>
+          <p className="text-[12px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+            Sem diferença de acento ou maiúscula. A palavra vale no começo: &quot;orçamento&quot; pega &quot;orçamentos&quot;.
+            Mensagem automática (boas-vindas, disparo) não conta.
+          </p>
+        </>
+      )}
       {trigger === 'SALE_LOST' && (
         <Campo rotulo="Motivo (vazio = qualquer)">
           <input type="text" value={(cfg.reason as string) ?? ''} maxLength={60}
@@ -507,6 +549,7 @@ export function cfgPadrao(t: CrmAutomationTrigger, stages: CrmStage[]): Record<s
   if (t === 'STAGE_IDLE') return { stageId: stages[0]?.id, days: 7 };
   if (t === 'NO_REPLY') return { hours: 4 };
   if (t === 'LEAD_SILENT') return { hours: 24 };
+  if (t === 'MESSAGE_CONTAINS') return { words: [], from: 'LEAD' };
   return {};
 }
 
@@ -521,6 +564,11 @@ export function fraseGatilho(t: CrmAutomationTrigger, cfg: Record<string, unknow
     case 'LEAD_SILENT':   return `o lead ficar ${Number(cfg.hours ?? 24)}h sem responder a nossa mensagem`;
     case 'SALE_WON':      return 'uma venda for ganha';
     case 'SALE_LOST':     return cfg.reason ? `uma venda for perdida por ${cfg.reason}` : 'uma venda for perdida';
+    case 'MESSAGE_CONTAINS': {
+      const w = palavras(cfg);
+      const lista = w.length ? w.map((x) => `“${x}”`).join(', ') : '…';
+      return `${quemFala(cfg).frase} escrever ${w.length > 1 ? 'uma destas: ' : ''}${lista}`;
+    }
   }
 }
 
@@ -544,6 +592,10 @@ export function resumoGatilho(t: CrmAutomationTrigger, cfg: Record<string, unkno
     case 'LEAD_SILENT':   return `Lead calado · ${Number(cfg.hours ?? 24)}h`;
     case 'SALE_WON':      return 'Em qualquer etapa';
     case 'SALE_LOST':     return cfg.reason ? `Motivo: ${cfg.reason}` : 'Qualquer motivo';
+    case 'MESSAGE_CONTAINS': {
+      const w = palavras(cfg);
+      return w.length ? `${quemFala(cfg).label} · ${w.slice(0, 3).join(', ')}${w.length > 3 ? ` +${w.length - 3}` : ''}` : 'Escolha as palavras';
+    }
   }
 }
 
@@ -659,7 +711,19 @@ export function checarFluxo(editor: Editor, stages: CrmStage[]): Aviso[] {
     nivel: 'warn',
     texto: 'Descarte automático tira o lead do funil e conta no histórico de descartes dele. Sem revisão humana.',
   });
-  if ((editor.steps.some((s) => s.type === 'WAIT') || editor.trigger === 'STAGE_IDLE') && !editor.stopOnReply) {
+  if (editor.trigger === 'MESSAGE_CONTAINS') {
+    const w = palavras(editor.cfg);
+    if (w.length === 0) out.push({ nivel: 'err', texto: 'Escreva pelo menos uma palavra ou frase.' });
+    const curtas = w.filter((x) => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9]+/g, '').length < 3);
+    if (curtas.length) out.push({ nivel: 'err', texto: `Palavra curta demais: ${curtas.map((x) => `"${x}"`).join(', ')}. Use 3 letras ou mais.` });
+    if (w.length > 20) out.push({ nivel: 'err', texto: 'Máximo de 20 palavras por automação.' });
+    if (moves.length) out.push({
+      nivel: 'info',
+      texto: 'O card só anda para frente: se já estiver nesta etapa ou mais adiante, fica onde está. Card em "Novos contatos" também não é movido — aceitar o lead segue com quem atende.',
+    });
+    out.push({ nivel: 'info', texto: 'Roda no máximo uma vez por card a cada 24h, mesmo que a palavra apareça em várias mensagens.' });
+  }
+  if ((editor.steps.some((s) => s.type === 'WAIT') || editor.trigger === 'STAGE_IDLE') && !editor.stopOnReply && editor.trigger !== 'MESSAGE_CONTAINS') {
     out.push({ nivel: 'info', texto: 'A sequência vai continuar mesmo se o cliente já tiver voltado a falar. Ligue "parar se o lead responder".' });
   }
   const msgs = editor.steps.filter((s) => s.type === 'SEND_MESSAGE');

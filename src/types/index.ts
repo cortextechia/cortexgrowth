@@ -974,7 +974,8 @@ export interface CrmStage {
 // sozinha: põe a mensagem na mesma fila dos disparos (freio anti-ban) e só vale
 // em NEW_LEAD e LEAD_SILENT.
 export type CrmAutomationTrigger =
-  | 'NEW_LEAD' | 'STAGE_ENTERED' | 'STAGE_IDLE' | 'NO_REPLY' | 'LEAD_SILENT' | 'SALE_WON' | 'SALE_LOST';
+  | 'NEW_LEAD' | 'STAGE_ENTERED' | 'STAGE_IDLE' | 'NO_REPLY' | 'LEAD_SILENT' | 'SALE_WON' | 'SALE_LOST'
+  | 'MESSAGE_CONTAINS';
 
 export type CrmAutomationStepType =
   | 'MOVE_STAGE' | 'ASSIGN' | 'ADD_TAG' | 'CREATE_TASK'
@@ -1009,7 +1010,11 @@ export interface CrmAutomation {
   name: string;
   enabled: boolean;
   triggerType: CrmAutomationTrigger;
-  triggerConfig: { stageId?: string; days?: number; hours?: number; reason?: string; includeReturning?: boolean };
+  triggerConfig: {
+    stageId?: string; days?: number; hours?: number; reason?: string; includeReturning?: boolean;
+    /** MESSAGE_CONTAINS: palavras/frases e de quem é a mensagem. */
+    words?: string[]; from?: 'LEAD' | 'SELLER' | 'ANY';
+  };
   steps: CrmAutomationStep[];
   stopOnReply: boolean;
   runCount: number;

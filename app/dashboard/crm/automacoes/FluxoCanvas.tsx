@@ -574,7 +574,7 @@ function FluxoCanvasInner({ editor, setEditor, stages, motivos, salvando, modoIn
               <span className="ui-chip" style={{ background: 'var(--bg-surface)' }}>
                 Últimos {stats?.windowDays ?? 90} dias{JSON.stringify(editor) !== original ? ' · contagem da versão salva' : ''}
               </span>
-            ) : (
+            ) : editor.trigger === 'MESSAGE_CONTAINS' ? null : (
               <span className="ui-chip" style={{ background: 'var(--bg-surface)' }}>
                 {editor.stopOnReply ? '✓ Para quando o lead responde' : 'Continua mesmo se o lead responder'}
               </span>
@@ -597,10 +597,13 @@ function FluxoCanvasInner({ editor, setEditor, stages, motivos, salvando, modoIn
                 </select>
               </label>
               <ParamsGatilho trigger={editor.trigger} cfg={editor.cfg} stages={stages} onChange={(cfg) => set({ cfg })} />
-              <label className="flex items-center gap-2.5 text-[13px]" style={{ color: 'var(--text-secondary)' }}>
-                <Switch on={editor.stopOnReply} onClick={() => set({ stopOnReply: !editor.stopOnReply })} label="Parar se o lead responder" />
-                Parar a sequência se o lead responder
-              </label>
+              {/* Na de palavra a mensagem do lead É o gatilho: o backend grava sempre desligado. */}
+              {editor.trigger !== 'MESSAGE_CONTAINS' && (
+                <label className="flex items-center gap-2.5 text-[13px]" style={{ color: 'var(--text-secondary)' }}>
+                  <Switch on={editor.stopOnReply} onClick={() => set({ stopOnReply: !editor.stopOnReply })} label="Parar se o lead responder" />
+                  Parar a sequência se o lead responder
+                </label>
+              )}
             </>
           ) : passoSel && lugarSel && typeof sel === 'number' ? (
             <>

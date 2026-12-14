@@ -62,6 +62,7 @@ const EVENT_LABELS: Record<string, string> = {
   WA_SENT_ON_BEHALF: 'Mensagem enviada pelo WhatsApp de',
   AUTO_MESSAGE_QUEUED: 'Mensagem automática na fila',
   AUTO_MESSAGE_SKIPPED: 'Mensagem automática não enviada',
+  MOVE_SKIPPED: 'Automação não moveu o card',
   CONDITION_CHECKED: 'Condição da automação',
 };
 
@@ -73,6 +74,7 @@ const eventTitle = (e: CrmEvent): string => {
     return ` ${nome}${e.payload.kind === 'MEDIA' ? ' (anexo)' : e.payload.kind === 'AUDIO' ? ' (áudio)' : ''}`;
   }
   if (e.type === 'AUTO_MESSAGE_SKIPPED' && typeof e.payload.reason === 'string') return `: ${e.payload.reason}`;
+  if (e.type === 'MOVE_SKIPPED' && typeof e.payload.reason === 'string') return `: ${e.payload.reason}`;
   if (e.type === 'CONDITION_CHECKED' && typeof e.payload.text === 'string') {
     return `: ${e.payload.text} → caminho ${e.payload.result === 'SIM' ? 'Sim' : 'Não'}`;
   }
