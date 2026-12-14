@@ -6,6 +6,7 @@ import { apiService } from '@/lib/api';
 import { useAuth } from '@/context/AuthContext';
 import { usePlano } from '@/hooks/useApi';
 import { RecursoBloqueado } from '@/components/RecursoBloqueado';
+import { PlanilhaCard } from './PlanilhaCard';
 import { Integration, IntegrationType, Plan, BudgetStatus, GoogleBudgetStatus, MetaFormsStatus, MetaFormsPage, InstagramStatus } from '@/types';
 
 // ─── Provider config ──────────────────────────────────────────────────────────
@@ -1139,6 +1140,7 @@ export default function IntegrationsPage() {
         </div>
       ))}
       {!loading && <InstagramDirectCard showToast={showToast} />}
+      {!loading && <PlanilhaCard showToast={showToast} />}
 
       {/* Dados Manuais — alternativa ao CRM. Serve para ROAS e CAC, que não existem no plano CRM. */}
       {!loading && temGrowth && (

@@ -1480,6 +1480,20 @@ export interface MetaFormsStatus {
   entries: MetaFormsEntry[];
 }
 
+// Planilha do Google (formulário do site) → CRM
+export interface CrmSheetsStatus {
+  /** null = nenhum link gerado. O token monta a URL do script colado na planilha. */
+  hook: { token: string; lastLeadAt: string | null; createdAt: string } | null;
+  entries: {
+    id: string;
+    name: string | null;
+    clientId: string | null;
+    status: 'RECEIVED' | 'CREATED' | 'UPDATED' | 'SKIPPED' | 'FAILED';
+    reason: string | null;
+    createdAt: string;
+  }[];
+}
+
 // Direct do Instagram (v1: só recebimento — responder é pelo app do Instagram)
 export interface InstagramStatus {
   connected: boolean;

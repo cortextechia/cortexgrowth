@@ -1,5 +1,5 @@
 import axios, { AxiosInstance, AxiosError, InternalAxiosRequestConfig } from 'axios';
-import { User, Organization, Integration, RegisterRequest, LoginRequest, AuthResponse, AiAnalysis, AdminMetrics, AttributionSummary, FunnelSummary, HistoricoData, TrafficManagerWithClients, TrafficManagerClient, ReportSchedule, ReportConfig, ManagerStats, ManagerReferral, SeoAnalysis, SeoConfig, AlertConfig, BudgetStatus, GoogleBudgetStatus, AccessibleAccount, CompanyProfile, SetupScore, MetaFormsStatus, MetaFormsPage, InstagramStatus, IgMessage, AiUsage, CourtesyLink } from '@/types';
+import { User, Organization, Integration, RegisterRequest, LoginRequest, AuthResponse, AiAnalysis, AdminMetrics, AttributionSummary, FunnelSummary, HistoricoData, TrafficManagerWithClients, TrafficManagerClient, ReportSchedule, ReportConfig, ManagerStats, ManagerReferral, SeoAnalysis, SeoConfig, AlertConfig, BudgetStatus, GoogleBudgetStatus, AccessibleAccount, CompanyProfile, SetupScore, MetaFormsStatus, MetaFormsPage, CrmSheetsStatus, InstagramStatus, IgMessage, AiUsage, CourtesyLink } from '@/types';
 
 // Exportada p/ o stream SSE do CRM (fetch manual — axios não lê body em stream)
 export const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api';
@@ -406,6 +406,22 @@ class ApiService {
 
   async connectMetaFormsPage(pageId: string): Promise<{ success: boolean; message: string }> {
     const response = await this.client.post(`/meta-forms/pages/${encodeURIComponent(pageId)}`);
+    return response.data;
+  }
+
+  // Planilha do Google (formulário do site) → CRM
+  async getCrmSheetsStatus(): Promise<{ success: boolean; data: CrmSheetsStatus }> {
+    const response = await this.client.get('/crm/sheets/status');
+    return response.data;
+  }
+
+  async rotateCrmSheetsHook(): Promise<{ success: boolean; message: string; data: { hook: NonNullable<CrmSheetsStatus['hook']> } }> {
+    const response = await this.client.post('/crm/sheets/hook');
+    return response.data;
+  }
+
+  async deleteCrmSheetsHook(): Promise<{ success: boolean; message: string }> {
+    const response = await this.client.delete('/crm/sheets/hook');
     return response.data;
   }
 
