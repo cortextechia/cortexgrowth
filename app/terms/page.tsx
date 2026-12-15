@@ -31,7 +31,7 @@ export default function TermsPage() {
       <main className="max-w-4xl mx-auto px-6 py-16">
         <div className="mb-12">
           <h1 className="text-4xl font-bold mb-3" style={{ color: '#f1f5f9' }}>Termos de Serviço</h1>
-          <p className="text-sm" style={{ color: '#475569' }}>Última atualização: {new Date().toLocaleDateString('pt-BR', { day: '2-digit', month: 'long', year: 'numeric' })}</p>
+          <p className="text-sm" style={{ color: '#475569' }}>Última atualização: 15 de dezembro de 2026</p>
         </div>
 
         <div className="space-y-10 text-sm leading-relaxed" style={{ color: '#94a3b8' }}>
@@ -51,9 +51,9 @@ export default function TermsPage() {
           <section>
             <h2 className="text-lg font-semibold mb-3" style={{ color: '#f1f5f9' }}>2. Descrição do Serviço</h2>
             <p>
-              O Cromalex Growth é uma plataforma SaaS de analytics de marketing que consolida dados de Meta Ads,
-              Google Ads e Kommo CRM em um único dashboard, utilizando inteligência artificial para gerar
-              insights e recomendações automáticas.
+              O Cromalex Growth é uma plataforma SaaS de marketing e vendas que reúne num só painel os dados de
+              Meta Ads e Google Ads e um CRM próprio com WhatsApp e Instagram, utilizando inteligência artificial
+              para gerar análises e recomendações.
             </p>
             <p className="mt-3">
               O serviço inclui sincronização de dados de campanhas, geração de relatórios automatizados,
@@ -75,8 +75,9 @@ export default function TermsPage() {
           <section>
             <h2 className="text-lg font-semibold mb-3" style={{ color: '#f1f5f9' }}>4. Integrações de Terceiros</h2>
             <p>
-              A plataforma integra-se com serviços de terceiros (Meta Ads, Google Ads, Kommo CRM) mediante
-              autorização explícita do usuário via OAuth. Ao conectar essas integrações:
+              A plataforma integra-se com serviços de terceiros (Meta Ads, Instagram, formulários de Lead Ads da Meta,
+              Google Ads e WhatsApp) mediante autorização explícita do usuário: login na própria plataforma de origem
+              ou, no caso do WhatsApp, leitura de QR code. Ao conectar essas integrações:
             </p>
             <ul className="space-y-2 mt-3 list-disc list-inside">
               <li>Você autoriza o Cromalex Growth a acessar os dados das plataformas conectadas em seu nome.</li>
@@ -97,11 +98,14 @@ export default function TermsPage() {
               <p>O Cromalex Growth oferece planos pagos com diferentes funcionalidades:</p>
               <div className="p-4 rounded-xl" style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.06)' }}>
                 <ul className="space-y-1">
-                  <li><strong style={{ color: '#f1f5f9' }}>Starter</strong> — até 4 usuários · Growth + CRM Cromalex</li>
-                  <li><strong style={{ color: '#f1f5f9' }}>Professional</strong> — até 3 usuários · com Kommo CRM</li>
-                  <li><strong style={{ color: '#f1f5f9' }}>Enterprise</strong> — usuários ilimitados · com Kommo CRM</li>
+                  <li><strong style={{ color: '#f1f5f9' }}>CRM</strong> — 1 usuário · CRM com WhatsApp, automações e disparos</li>
+                  <li><strong style={{ color: '#f1f5f9' }}>Growth + CRM</strong> — até 4 usuários · tudo do CRM, painel Meta Ads + Google Ads, rastreio de leads e relatórios de IA</li>
                 </ul>
               </div>
+              <p>
+                Os planos podem ser pagos por mês, por semestre ou por ano, por PIX, boleto ou cartão. Condições
+                personalizadas podem ser contratadas por proposta comercial.
+              </p>
               <p>
                 O não pagamento dentro do prazo pode resultar na suspensão ou encerramento do acesso à plataforma.
                 Todas as cobranças são em Reais (BRL).
@@ -128,7 +132,7 @@ export default function TermsPage() {
             <ul className="space-y-2 mt-3 list-disc list-inside">
               <li>Decisões tomadas com base nos dados ou insights gerados pela plataforma.</li>
               <li>Interrupções temporárias de serviço por manutenção ou falhas de terceiros.</li>
-              <li>Perda de dados causada por falhas nas plataformas de origem (Meta, Google, Kommo).</li>
+              <li>Perda de dados causada por falhas nas plataformas de origem (Meta, Google, WhatsApp).</li>
               <li>Desempenho ou resultados de campanhas de marketing.</li>
             </ul>
             <p className="mt-3">

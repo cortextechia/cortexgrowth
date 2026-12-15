@@ -801,7 +801,7 @@ export default function CromalexLanding({ fontClass }: { fontClass: string }) {
       {/* ── Rodapé ── */}
       <footer style={{ borderTop: '1px solid var(--cx-line)' }}>
         <div className={`${caixa} flex flex-wrap items-center justify-between gap-4 py-8 text-[13px]`} style={{ color: 'var(--cx-text-3)' }}>
-          <span>© {new Date().getFullYear()} Cromalex Growth</span>
+          <span>© {new Date().getFullYear()} Cromalex Growth · CNPJ 52.722.681/0001-03</span>
           <div className="flex gap-5">
             <Link href="/privacy" className="cx-link">Privacidade</Link>
             <Link href="/terms" className="cx-link">Termos</Link>
