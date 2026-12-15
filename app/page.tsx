@@ -8,7 +8,7 @@ const geistMono = Geist_Mono({ subsets: ['latin'], weight: ['500'], variable: '-
 export const metadata: Metadata = {
   title: 'Cromalex Growth — CRM com WhatsApp que mostra qual anúncio vende',
   description:
-    'Todo lead que chega no WhatsApp entra no CRM já com o anúncio que o trouxe. Painel Meta Ads + Google Ads, automações e relatórios de IA. CRM a partir de R$ 99/mês no plano anual.',
+    'Quase todo lead que chega no WhatsApp por anúncio da Meta entra no CRM já com o anúncio que o trouxe. Painel Meta Ads + Google Ads, automações e relatórios de IA. CRM a partir de R$ 99/mês no plano anual.',
 };
 
 export default function Page() {

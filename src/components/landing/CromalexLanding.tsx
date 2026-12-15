@@ -5,8 +5,15 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useTheme } from 'next-themes';
 import type { BillingCycle } from '@/types';
 
-// Link do "Falar no WhatsApp". Vazio = o botão não aparece (não publicar com número inventado).
-const WHATSAPP_URL = '';
+// Número do "Agendar apresentação" (só dígitos, com DDI 55). Vazio = o botão não aparece
+// e "Ver planos" segue como botão principal (não publicar com número inventado).
+const WHATSAPP_NUMERO = '';
+const WHATSAPP_URL = WHATSAPP_NUMERO
+  ? `https://wa.me/${WHATSAPP_NUMERO}?text=${encodeURIComponent('Olá! Quero agendar uma apresentação do Cromalex Growth.')}`
+  : '';
+// Com número, a apresentação vira o caminho principal (é assim que a venda acontece hoje)
+// e "Ver planos" passa a secundário.
+const BTN_PLANOS = WHATSAPP_URL ? 'cx-btn-line' : 'cx-btn-lime';
 
 const DISPLAY = 'var(--font-cx-display), system-ui, sans-serif';
 const MONO = 'var(--font-cx-mono), ui-monospace, monospace';
@@ -25,25 +32,25 @@ const PRECOS: Record<BillingCycle, {
     growth: { preco: '297', economia: '' },
     crmN: 149,
     growthN: 297,
-    nota: '*Preço por mês no plano mensal, cobrado todo mês. Sem fidelidade: cancele quando quiser.\nNo anual, o CRM sai por R$ 99/mês e o Growth + CRM por R$ 237,60/mês.',
+    nota: '*Preço por mês no plano mensal, cobrado todo mês. Sem fidelidade: cancele quando quiser.\nNo anual, o CRM sai por R$ 99/mês e o Growth + CRM por R$ 237,60/mês. Pagamento por PIX, boleto ou cartão (semestral em até 6x e anual em até 12x sem juros no cartão).',
   },
   SEMIANNUAL: {
     crm: { preco: '129', economia: 'Economize R$ 120 por semestre' },
     growth: { preco: '267,30', economia: 'Economize R$ 178,20 por semestre' },
     crmN: 129,
     growthN: 267.3,
-    nota: '*Preço equivalente por mês no plano semestral. Cobrança única a cada 6 meses: CRM R$ 774,00 · Growth + CRM R$ 1.603,80.\nNo mensal: CRM R$ 149/mês · Growth + CRM R$ 297/mês. Pagamento por PIX ou boleto.',
+    nota: '*Preço equivalente por mês no plano semestral. Cobrança única a cada 6 meses: CRM R$ 774,00 · Growth + CRM R$ 1.603,80.\nNo mensal: CRM R$ 149/mês · Growth + CRM R$ 297/mês. Pagamento por PIX, boleto ou cartão (semestral em até 6x e anual em até 12x sem juros no cartão).',
   },
   ANNUAL: {
     crm: { preco: '99', economia: 'Economize R$ 600 por ano' },
     growth: { preco: '237,60', economia: 'Economize R$ 712,80 por ano' },
     crmN: 99,
     growthN: 237.6,
-    nota: '*Preço equivalente por mês no plano anual. Cobrança única a cada 12 meses: CRM R$ 1.188,00 · Growth + CRM R$ 2.851,20.\nNo mensal: CRM R$ 149/mês · Growth + CRM R$ 297/mês. Pagamento por PIX ou boleto.',
+    nota: '*Preço equivalente por mês no plano anual. Cobrança única a cada 12 meses: CRM R$ 1.188,00 · Growth + CRM R$ 2.851,20.\nNo mensal: CRM R$ 149/mês · Growth + CRM R$ 297/mês. Pagamento por PIX, boleto ou cartão (semestral em até 6x e anual em até 12x sem juros no cartão).',
   },
 };
 
-const CICLOS: [BillingCycle, string][] = [['MONTHLY', 'Mensal'], ['SEMIANNUAL', 'Semestral'], ['ANNUAL', 'Anual · até −33%']];
+const CICLOS: [BillingCycle, string][] = [['MONTHLY', 'Mensal'], ['SEMIANNUAL', 'Semestral'], ['ANNUAL', 'Anual']];
 
 const DORES = [
   ['O lead some no celular do vendedor', 'A conversa fica num aparelho só. Se ele sai de férias, o cliente fica sem resposta.'],
@@ -79,8 +86,8 @@ const DUVIDAS = [
   ['Preciso trocar meu número de WhatsApp?', 'Não. Você conecta o número que já usa lendo um QR code, como no WhatsApp Web.'],
   ['Funciona com Google Ads?', 'Sim. O painel mostra gasto, cliques e conversões de cada campanha do Google, e o lead do Google entra no CRM marcado como Google. A ligação de cada lead à campanha exata do Google ainda depende do seu site.'],
   ['Tem fidelidade?', 'No mensal, não: você cancela quando quiser. Semestral e anual são pagos pelo período, com desconto, e o acesso vai até o fim dele.'],
-  ['Como eu pago?', 'Por PIX ou boleto. O acesso libera assim que o pagamento é confirmado.'],
-  ['Quantas pessoas podem usar?', 'O CRM vem com 1 usuário e o Growth + CRM com 3. Cada vendedor vê só os próprios clientes; o gestor vê tudo.'],
+  ['Como eu pago?', 'Por PIX, boleto ou cartão. No cartão, o semestral sai em até 6x e o anual em até 12x, sem juros. O acesso libera assim que o pagamento é confirmado.'],
+  ['Quantas pessoas podem usar?', 'O CRM vem com 1 usuário e o Growth + CRM com 4. Cada vendedor vê só os próprios clientes; o gestor vê tudo.'],
   ['Meus dados ficam seguros?', 'Cada empresa vê só os próprios dados, e as chaves de acesso às suas contas ficam guardadas criptografadas.'],
 ];
 
@@ -184,8 +191,8 @@ function Titulo({ children, cromo = false, className = '' }: { children: React.R
 function BotaoWhatsApp({ className = '' }: { className?: string }) {
   if (!WHATSAPP_URL) return null;
   return (
-    <a href={WHATSAPP_URL} target="_blank" rel="noopener noreferrer" className={`cx-btn-line rounded-[14px] px-6 py-[15px] text-base font-semibold no-underline ${className}`}>
-      Falar no WhatsApp
+    <a href={WHATSAPP_URL} target="_blank" rel="noopener noreferrer" className={`cx-btn-lime rounded-[14px] px-6 py-[15px] text-base font-bold no-underline ${className}`}>
+      Agendar apresentação
     </a>
   );
 }
@@ -394,7 +401,7 @@ function CustoPorLead({ ciclo }: { ciclo: BillingCycle }) {
 }
 
 function AntesDepois() {
-  const [com, setCom] = useState(false);
+  const [com, setCom] = useState(true);
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-center gap-4">
@@ -407,7 +414,7 @@ function AntesDepois() {
             </button>
           ))}
         </div>
-        {!com && <span className="text-sm" style={{ color: 'var(--cx-text-3)' }}>Toque em “Com Cromalex” e veja a diferença.</span>}
+        {com && <span className="text-sm" style={{ color: 'var(--cx-text-3)' }}>Toque em “Sem Cromalex” e compare.</span>}
       </div>
       <div className="flex flex-col gap-2.5">
         {COMPARATIVO.map(([k, antes, depois], i) => (
@@ -429,11 +436,18 @@ function AntesDepois() {
 
 const linkCadastro = (plano: 'CRM' | 'STARTER', ciclo: BillingCycle) => `/auth/register?plano=${plano}&ciclo=${ciclo}`;
 
+// O que o botão cobra no ciclo escolhido (preço por mês × meses do ciclo).
+const MESES: Record<BillingCycle, number> = { MONTHLY: 1, SEMIANNUAL: 6, ANNUAL: 12 };
+function oQueCobra(porMes: number, ciclo: BillingCycle) {
+  const total = (porMes * MESES[ciclo]).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+  return ciclo === 'MONTHLY' ? `Cobra ${total} por mês` : `Cobra ${total} a cada ${MESES[ciclo]} meses`;
+}
+
 export default function CromalexLanding({ fontClass }: { fontClass: string }) {
   const raiz = useRef<HTMLDivElement>(null);
   const cartao = useRef<HTMLDivElement>(null);
   const progresso = useRef<HTMLDivElement>(null);
-  const [ciclo, setCiclo] = useState<BillingCycle>('ANNUAL');
+  const [ciclo, setCiclo] = useState<BillingCycle>('MONTHLY');
   const precos = PRECOS[ciclo];
   const comDesconto = ciclo !== 'MONTHLY';
 
@@ -493,8 +507,19 @@ export default function CromalexLanding({ fontClass }: { fontClass: string }) {
           </div>
           <div className="flex items-center gap-2">
             <span className="hidden sm:inline-flex"><BotaoTema /></span>
-            <Link href="/auth/login" className="cx-link inline-block rounded-xl px-3 py-2.5 text-sm font-semibold no-underline sm:px-4">Entrar</Link>
+            <Link href="/auth/login" className="cx-link hidden rounded-xl px-3 py-2.5 text-sm font-semibold no-underline sm:inline-block sm:px-4">Entrar</Link>
             <a href="#precos" className="cx-btn-lime rounded-xl px-3.5 py-2.5 text-sm font-bold no-underline sm:px-[18px]">Assinar</a>
+            {/* Menu do celular: no desktop os links ficam na barra. */}
+            <details className="relative md:hidden">
+              <summary aria-label="Menu" className="cx-btn-line flex h-11 w-11 cursor-pointer list-none items-center justify-center rounded-xl text-lg [&::-webkit-details-marker]:hidden">☰</summary>
+              <div className="absolute right-0 top-[52px] flex w-48 flex-col gap-1 rounded-xl p-2 text-sm" style={{ background: 'var(--cx-surface)', border: '1px solid var(--cx-border-2)', boxShadow: '0 20px 40px var(--cx-shadow)' }}
+                onClick={(e) => (e.currentTarget.parentElement as HTMLDetailsElement).removeAttribute('open')}>
+                {[['#produto', 'Produto'], ['#como', 'Como funciona'], ['#precos', 'Preços'], ['#duvidas', 'Dúvidas']].map(([h, t]) => (
+                  <a key={h} href={h} className="cx-link rounded-lg px-3 py-2.5 no-underline">{t}</a>
+                ))}
+                <Link href="/auth/login" className="cx-link rounded-lg px-3 py-2.5 font-semibold no-underline sm:hidden">Entrar</Link>
+              </div>
+            </details>
           </div>
         </div>
       </nav>
@@ -512,14 +537,14 @@ export default function CromalexLanding({ fontClass }: { fontClass: string }) {
               Pare de adivinhar qual anúncio vende.
             </h1>
             <p className="m-0 max-w-[560px] text-[19px] leading-relaxed" style={textoSec}>
-              Todo lead que chega no WhatsApp entra no CRM já com o anúncio que o trouxe. O time atende ali mesmo, e quando a venda fecha você vê quanto cada campanha faturou.
+              Quase todo lead que chega no WhatsApp por anúncio da Meta entra no CRM já com o anúncio que o trouxe. O time atende ali mesmo, e quando a venda fecha você vê quanto cada campanha faturou.
             </p>
             <div className="flex flex-wrap gap-3">
-              <a href="#precos" className="cx-btn-lime rounded-[14px] px-6 py-[15px] text-base font-bold no-underline">Ver planos</a>
               <BotaoWhatsApp />
+              <a href="#precos" className={`${BTN_PLANOS} rounded-[14px] px-6 py-[15px] text-base font-bold no-underline`}>Ver planos</a>
             </div>
             <p className="m-0 text-sm" style={{ color: 'var(--cx-text-3)' }}>
-              CRM com WhatsApp a partir de <strong className="whitespace-nowrap" style={{ color: 'var(--cx-text)' }}>R$ 99/mês*</strong> · mensal sem fidelidade
+              CRM com WhatsApp a partir de <strong className="whitespace-nowrap" style={{ color: 'var(--cx-text)' }}>R$ 99/mês</strong> no plano anual (R$ 149 no mensal, sem fidelidade). O rastreio por anúncio vem no Growth + CRM.
             </p>
           </div>
 
@@ -534,7 +559,7 @@ export default function CromalexLanding({ fontClass }: { fontClass: string }) {
                 <span className="rounded-md px-2 py-1 text-[11px] font-bold" style={{ background: 'var(--cx-lime)', color: 'var(--cx-on-lime)' }}>VEIO DO ANÚNCIO</span>
               </div>
               <div className="flex items-center gap-3">
-                <div className="h-[42px] w-[42px] shrink-0 rounded-full" style={{ background: 'var(--cx-border-2)' }} />
+                <div className="flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-full text-[15px] font-bold" style={{ background: 'var(--cx-tint-bg)', color: 'var(--cx-tint-text)' }}>LN</div>
                 <div className="flex min-w-0 flex-col gap-0.5">
                   <span className="text-[15px] font-semibold">Lead novo</span>
                   <span className="text-xs" style={{ color: 'var(--cx-text-3)' }}>Anúncio “Vídeo do produto” · campanha Engajamento</span>
@@ -550,7 +575,7 @@ export default function CromalexLanding({ fontClass }: { fontClass: string }) {
                 {[['Etapa', 'Orçamento'], ['Origem', 'Meta'], ['Conjunto', 'Público quente']].map(([k, v]) => (
                   <div key={k} className="min-w-0 rounded-[10px] p-2.5" style={{ background: 'var(--cx-bg)', border: '1px solid var(--cx-border)' }}>
                     <span className="block text-[11px]" style={{ color: 'var(--cx-text-3)' }}>{k}</span>
-                    <span className="block truncate text-[13px] font-semibold">{v}</span>
+                    <span className="block text-[13px] font-semibold leading-tight">{v}</span>
                   </div>
                 ))}
               </div>
@@ -660,7 +685,7 @@ export default function CromalexLanding({ fontClass }: { fontClass: string }) {
         <div className="flex max-w-[760px] flex-col items-center gap-3.5 text-center">
           <Rotulo>PREÇOS</Rotulo>
           <h2 className="cx-cromo m-0" style={{ fontFamily: DISPLAY, fontWeight: 800, fontSize: 'clamp(34px, 4.4vw, 60px)', lineHeight: 1.02, letterSpacing: '-0.04em' }}>
-            CRM com WhatsApp por <span className="whitespace-nowrap">R$ 99*.</span>
+            CRM com WhatsApp por <span className="whitespace-nowrap">R$ {precos.crm.preco}/mês*.</span>
           </h2>
           <p className="m-0 text-[17px] leading-relaxed" style={textoSec}>Menos do que um almoço por semana para não perder nenhum lead.</p>
         </div>
@@ -701,7 +726,10 @@ export default function CromalexLanding({ fontClass }: { fontClass: string }) {
             <ul className="m-0 flex list-none flex-col gap-2.5 p-0 text-[15px]">
               {['CRM sem limite de contatos', 'WhatsApp dentro do CRM', 'Automações e disparos', '1 usuário'].map((i) => <li key={i}>✓ {i}</li>)}
             </ul>
-            <Link href={linkCadastro('CRM', ciclo)} className="cx-btn-line mt-auto rounded-[14px] p-3.5 text-center text-base font-bold no-underline">Assinar o CRM</Link>
+            <div className="mt-auto flex flex-col gap-2">
+              <Link href={linkCadastro('CRM', ciclo)} className="cx-btn-line rounded-[14px] p-3.5 text-center text-base font-bold no-underline">Assinar o CRM</Link>
+              <span className="text-center text-[13px]" style={{ color: 'var(--cx-text-3)' }}>{oQueCobra(precos.crmN, ciclo)}</span>
+            </div>
           </div>
 
           {/* Growth + CRM */}
@@ -720,9 +748,12 @@ export default function CromalexLanding({ fontClass }: { fontClass: string }) {
               {precos.growth.economia && <span className="self-start rounded-lg px-2.5 py-1 text-[13px] font-bold" style={{ background: 'var(--cx-lime)', color: 'var(--cx-on-lime)' }}>{precos.growth.economia}</span>}
             </div>
             <ul className="m-0 flex list-none flex-col gap-2.5 p-0 text-[15px]">
-              {['Tudo do CRM', 'Rastreio de cada lead até o anúncio', 'Painel Meta Ads + Google Ads', 'Relatórios de IA e alertas', '4 usuários'].map((i) => <li key={i}>✓ {i}</li>)}
+              {['Tudo do CRM', 'Rastreio de cada lead até o anúncio da Meta', 'Painel Meta Ads + Google Ads', 'Relatórios de IA e alertas', '4 usuários'].map((i) => <li key={i}>✓ {i}</li>)}
             </ul>
-            <Link href={linkCadastro('STARTER', ciclo)} className="cx-btn-lime mt-auto rounded-[14px] p-3.5 text-center text-base font-bold no-underline">Assinar o Growth + CRM</Link>
+            <div className="mt-auto flex flex-col gap-2">
+              <Link href={linkCadastro('STARTER', ciclo)} className="cx-btn-lime rounded-[14px] p-3.5 text-center text-base font-bold no-underline">Assinar o Growth + CRM</Link>
+              <span className="text-center text-[13px]" style={{ color: 'var(--cx-text-3)' }}>{oQueCobra(precos.growthN, ciclo)}</span>
+            </div>
           </div>
         </div>
 
@@ -759,10 +790,10 @@ export default function CromalexLanding({ fontClass }: { fontClass: string }) {
           <h2 className="cx-cromo m-0 max-w-[820px]" style={{ fontFamily: DISPLAY, fontWeight: 800, fontSize: 'clamp(34px, 4.6vw, 64px)', lineHeight: 1.02, letterSpacing: '-0.04em' }}>
             O próximo lead já vai chegar com o anúncio dele.
           </h2>
-          <p className="m-0 max-w-[560px] text-lg" style={textoSec}>Assine hoje e conecte seu WhatsApp em poucos minutos.</p>
+          <p className="m-0 max-w-[560px] text-lg" style={textoSec}>Escolha seu plano e conecte seu WhatsApp em poucos minutos.</p>
           <div className="flex flex-wrap justify-center gap-3">
-            <a href="#precos" className="cx-btn-lime rounded-[14px] px-[26px] py-[15px] text-base font-bold no-underline">Ver planos</a>
             <BotaoWhatsApp />
+            <a href="#precos" className={`${BTN_PLANOS} rounded-[14px] px-[26px] py-[15px] text-base font-bold no-underline`}>Ver planos</a>
           </div>
         </div>
       </section>

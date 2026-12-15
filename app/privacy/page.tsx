@@ -9,7 +9,7 @@ export const metadata: Metadata = {
 
 // Data fixa: muda só quando o texto mudar (antes era a data do dia, o que dizia que a
 // política tinha sido atualizada hoje toda vez que alguém abria a página).
-const ATUALIZADA_EM = '10 de novembro de 2026';
+const ATUALIZADA_EM = '15 de dezembro de 2026';
 const EMAIL = 'privacidade@iacortextech.com.br';
 
 const SECOES = [
@@ -176,7 +176,7 @@ export default function PrivacyPage() {
               <li><B>Meta Platforms</B>: APIs oficiais do Meta Ads, do Instagram e dos formulários de Lead Ads, nas contas que você autorizar.</li>
               <li><B>Google</B>: API oficial do Google Ads, na conta que você autorizar (veja a seção 5).</li>
               <li><B>Kommo</B>: API oficial do Kommo CRM, quando você conectar.</li>
-              <li><B>Anthropic (Claude)</B>: gera as análises de IA. Recebe métricas das campanhas, o perfil da sua empresa e os motivos de perda registrados no CRM. Não enviamos nome, telefone nem conversas dos seus contatos.</li>
+              <li><B>Anthropic (Claude)</B>: gera as análises de IA. Recebe métricas das campanhas, o perfil da sua empresa e os motivos de perda registrados no CRM. Quando um administrador pede a análise de qualidade do atendimento, também recebe uma amostra de até 25 conversas do WhatsApp do período, com o cliente identificado só como "Cliente", os vendedores como "Vendedor 1, 2…" e telefone, e-mail e CPF/CNPJ mascarados no texto. Não enviamos nome nem telefone dos seus contatos, e a Anthropic não usa esses dados para treinar modelos.</li>
               <li><B>Asaas</B>: processamento dos pagamentos da assinatura.</li>
               <li><B>Hospedagem e infraestrutura</B>: Render e Vercel (aplicação), Neon (banco de dados) e Hostinger (servidor da integração com o WhatsApp e armazenamento das mídias das conversas).</li>
               <li><B>Envio de avisos</B>: Zoho (e-mail) e Telegram (alertas, quando você ativa).</li>

@@ -192,7 +192,7 @@ export default function LoginPage() {
         </div>
 
         <p className="text-center text-xs lg:col-start-2" style={{ color: 'var(--text-muted)' }}>
-          © 2026 IA Cortex Tech ·{' '}
+          © 2026 Cromalex ·{' '}
           <Link href="/privacy" className="transition-colors hover:text-[var(--text-primary)]">Privacidade</Link>
         </p>
       </div>

@@ -23,7 +23,9 @@ Chart.register(CategoryScale, LinearScale, BarController, BarElement, LineContro
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
-const fmtK = (v: number) => `R$${(v / 1000).toFixed(0)}k`;
+// Valor cheio, sem centavos (regra do produto: nada de k/M). O "R$7k" de antes também
+// repetia rótulo no eixo (500 e 1.000 viravam os dois "R$1k").
+const fmtK = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 });
 
 // O Chart.js desenha em canvas e não entende var(--x): as cores saem dos tokens do tema
 // (globals.css) lidos na hora, então a paleta continua tendo uma fonte só.

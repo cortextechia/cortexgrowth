@@ -107,12 +107,6 @@ function BannerPlano({
             <span className="text-sm font-bold tracking-wide" style={{ color: selecionado ? 'var(--text-primary)' : 'var(--text-secondary)' }}>
               {opcao.plan}
             </span>
-            {opcao.plan === 'STARTER' && (
-              <span className="whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider"
-                style={{ backgroundColor: 'var(--accent-fill)', color: 'var(--on-accent)' }}>
-                Mais escolhido
-              </span>
-            )}
           </div>
           <p className="mt-0.5 text-xs" style={{ color: 'var(--text-muted)' }}>
             {id.chamada} · {id.publico}
@@ -308,7 +302,12 @@ function RegisterContent() {
               <div className="mt-6 inline-flex rounded-xl p-1" style={{ backgroundColor: 'var(--input-bg)', border: '1px solid var(--border)' }}>
                 {(['MONTHLY', 'SEMIANNUAL', 'ANNUAL'] as const).map((c) => {
                   const ativo = ciclo === c;
-                  const desconto = c === 'SEMIANNUAL' ? '−10%' : c === 'ANNUAL' ? '−20%' : null;
+                  // Desconto do plano escolhido, tirado do preço real (o CRM não segue os
+                  // −10%/−20% do Growth: 149 → 129 → 99 é −13% e −34%).
+                  const mensal = planoAtual?.cycles.find((x) => x.cycle === 'MONTHLY')?.monthlyEquivalent;
+                  const doCiclo = planoAtual?.cycles.find((x) => x.cycle === c)?.monthlyEquivalent;
+                  const pct = c !== 'MONTHLY' && mensal && doCiclo ? Math.round((1 - doCiclo / mensal) * 100) : 0;
+                  const desconto = pct > 0 ? `−${pct}%` : null;
                   return (
                     <button key={c} type="button" onClick={() => setCiclo(c)}
                       aria-pressed={ativo}
@@ -465,7 +464,7 @@ function RegisterContent() {
         </div>
 
         <p className="mt-10 text-xs" style={{ color: 'var(--text-muted)' }}>
-          © 2026 IA Cortex Tech ·{' '}
+          © 2026 Cromalex ·{' '}
           <Link href="/privacy" className="transition-colors hover:text-[var(--text-primary)]">Privacidade</Link>
         </p>
       </div>
