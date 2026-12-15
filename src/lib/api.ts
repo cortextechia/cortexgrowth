@@ -1557,6 +1557,18 @@ class ApiService {
     return response.data;
   }
 
+  // Relatório do cliente em PDF (só gestor). O cliente vai no X-Org-Id (setSelectedClientOrgId).
+  async getClientReport(from: string, to: string): Promise<{ success: boolean; data: import('@/types').ClientReportData }> {
+    const response = await this.client.get('/client-report', { params: { from, to }, timeout: 120_000 });
+    return response.data;
+  }
+
+  // Diagnóstico por IA do relatório do cliente (gasta a cota CLIENT_REPORT do cliente).
+  async getClientReportDiagnosis(from: string, to: string): Promise<{ success: boolean; data: import('@/types').ClientReportDiagnosis }> {
+    const response = await this.client.post('/client-report/diagnosis', { from, to }, { timeout: 180_000 });
+    return response.data;
+  }
+
   async getCrmQualityLatest(): Promise<{ success: boolean; data: import('@/types').CrmQualityAnalysis | null }> {
     const response = await this.client.get('/crm/quality-analysis/latest');
     return response.data;

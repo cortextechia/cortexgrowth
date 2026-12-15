@@ -84,6 +84,7 @@ const AI_QUOTA_ROWS: { kind: AiQuotaKind; label: string; padrao: number }[] = [
   { kind: 'BRIEFING', label: 'Briefings e ideias',      padrao: 8 },
   { kind: 'COPY',     label: 'Copies',                  padrao: 8 },
   { kind: 'ATTENDANCE', label: 'Análises de atendimento', padrao: 4 },
+  { kind: 'CLIENT_REPORT', label: 'Diagnósticos do relatório do cliente', padrao: 8 },
 ];
 
 interface UsersModal {

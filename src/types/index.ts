@@ -106,7 +106,7 @@ export interface Organization {
   _count?: { users: number; integrations: number };
 }
 
-export type AiQuotaKind = 'REPORT' | 'CREATIVE' | 'BRIEFING' | 'COPY' | 'ATTENDANCE';
+export type AiQuotaKind = 'REPORT' | 'CREATIVE' | 'BRIEFING' | 'COPY' | 'ATTENDANCE' | 'CLIENT_REPORT';
 export type AiUsage = Record<AiQuotaKind, { usado: number; limite: number }>;
 
 // ===== INTEGRAÇÃO =====
@@ -1552,4 +1552,37 @@ export interface RevenueHistoryData {
   after: { count: number; average: number | null };
   growthPct: number | null;
   windowStart: { year: number; month: number };
+}
+
+// ── Relatório do cliente (gestor, 15/12/2026) — espelha clientReportService.ts ──
+export interface ClientReportProblem { nivel: 'ALTO' | 'MEDIO'; titulo: string; detalhe: string }
+
+export interface ClientReportData {
+  organizationName: string;
+  /** AAAA-MM-DD, dias de Fortaleza, inclusos. prev = período anterior de mesmo tamanho. */
+  period: { from: string; to: string; prevFrom: string; prevTo: string };
+  generatedAt: string;
+  hasCrm: boolean;
+  hasAds: boolean;
+  /** Variáveis do relatório automático, já formatadas ("R$ 1.234,56", "4,00x", "—"). */
+  ads: { cur: Record<string, string>; prev: Record<string, string> } | null;
+  campaigns: { platform: 'META' | 'GOOGLE'; name: string; spend: number; leads: number | null; wonCount: number | null; wonValue: number | null }[];
+  crm: (Omit<CrmReport, 'period'> & { prevTotals: CrmReport['totals'] }) | null;
+  sellerGoals: { sellerId: string; target: number }[];
+  quality: { createdAt: string; since: string; until: string; vendedores: { userId: string; name: string; nota: number; resumo: string }[] } | null;
+  parados: {
+    total: number;
+    valorAberto: number;
+    porEtapa: { stage: string; count: number; maisAntigoDias: number; valorAberto: number }[];
+    porVendedor: { name: string; count: number }[];
+    lista: { name: string; stage: string; seller: string; dias: number }[];
+  } | null;
+  problems: ClientReportProblem[];
+}
+
+export interface ClientReportDiagnosis {
+  resumo: string;
+  positivos: string[];
+  negativos: string[];
+  recomendacoes: string[];
 }

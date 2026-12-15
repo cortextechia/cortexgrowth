@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { apiService } from '@/lib/api';
 import { UserRole, type TrafficManagerClient, type ManagerReferral, type AccessibleAccount } from '@/types';
 import ClientReportsModal from '@/components/ClientReportsModal';
+import ClientPdfReportModal from '@/components/ClientPdfReportModal';
 import GestorStatsCard from '@/components/GestorStatsCard';
 import { QRCodeSVG } from 'qrcode.react';
 
@@ -232,6 +233,7 @@ function TabClientes({
   selfEntry,
   onViewDashboard,
   onManageReports,
+  onClientPdf,
   onCreateClient,
   onInviteClient,
   onCopyReferral,
@@ -241,6 +243,7 @@ function TabClientes({
   selfEntry: TrafficManagerClient | undefined;
   onViewDashboard: (c: TrafficManagerClient) => void;
   onManageReports: (c: TrafficManagerClient) => void;
+  onClientPdf: (c: TrafficManagerClient) => void;
   onCreateClient: () => void;
   onInviteClient: (c: TrafficManagerClient) => void;
   onCopyReferral: () => void;
@@ -370,6 +373,7 @@ function TabClientes({
                     )}
                     <button onClick={() => onViewDashboard(c)} className="ui-btn ui-btn-secondary ui-btn-sm">Dashboard</button>
                     <button onClick={() => onManageReports(c)} className="ui-btn ui-btn-secondary ui-btn-sm">Relatórios</button>
+                    <button onClick={() => onClientPdf(c)} className="ui-btn ui-btn-secondary ui-btn-sm">Relatório em PDF</button>
                   </div>
                 </li>
               );
@@ -1109,6 +1113,7 @@ export default function GestorPage() {
   const [clients, setClients] = useState<TrafficManagerClient[]>([]);
   const [loadingClients, setLoadingClients] = useState(true);
   const [reportClient, setReportClient] = useState<TrafficManagerClient | null>(null);
+  const [pdfClient, setPdfClient] = useState<TrafficManagerClient | null>(null);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [inviteClient, setInviteClient] = useState<TrafficManagerClient | null>(null);
 
@@ -1229,6 +1234,11 @@ export default function GestorPage() {
   const handleManageReports = (client: TrafficManagerClient) => {
     apiService.setSelectedClientOrgId(client.id);
     setReportClient(client);
+  };
+
+  const handleClientPdf = (client: TrafficManagerClient) => {
+    apiService.setSelectedClientOrgId(client.id);
+    setPdfClient(client);
   };
 
   const handleUpdateClientBriefing = async (orgId: string, day: number | null, hour: number | null) => {
@@ -1376,6 +1386,7 @@ export default function GestorPage() {
           selfEntry={selfEntry}
           onViewDashboard={handleViewDashboard}
           onManageReports={handleManageReports}
+          onClientPdf={handleClientPdf}
           onCreateClient={() => setShowCreateModal(true)}
           onInviteClient={setInviteClient}
           onCopyReferral={() => void handleCopyReferral()}
@@ -1424,6 +1435,15 @@ export default function GestorPage() {
         <ClientReportsModal
           clientName={reportClient.name}
           onClose={() => { setReportClient(null); apiService.clearSelectedClientOrgId(); }}
+        />
+      )}
+
+      {pdfClient && (
+        <ClientPdfReportModal
+          clientName={pdfClient.name}
+          agencyName={user?.organization?.name ?? user?.name ?? ''}
+          managerName={user?.name ?? ''}
+          onClose={() => { setPdfClient(null); apiService.clearSelectedClientOrgId(); }}
         />
       )}
 
