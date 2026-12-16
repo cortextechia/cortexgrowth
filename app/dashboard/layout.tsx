@@ -12,6 +12,7 @@ import BetaBadge from '@/components/BetaBadge';
 import { apiService } from '@/lib/api';
 import { TrafficManagerClient, UserRole } from '@/types';
 import { usePlano } from '@/hooks/useApi';
+import { useIsPhone } from '@/hooks/useIsPhone';
 import { podeAbrir, TELA_INICIAL_CRM } from '@/lib/acessos';
 import { IconeCadeado, RecursoBloqueado } from '@/components/RecursoBloqueado';
 import LogoCromalex from '@/components/LogoCromalex';
@@ -130,6 +131,9 @@ function UnreadBadge({ count }: { count: number }) {
 
 // vendedor: subitem só-admin que o vendedor (USER) também vê (13/11, pedido do Ruan).
 type NavChild = { href: string; label: string; adminOnly?: boolean; vendedor?: boolean; soGrowth?: boolean; busca?: string[] };
+
+// O que abre no celular quando a empresa usa o CRM: o resto é painel de computador.
+const TELAS_NO_CELULAR = ['/dashboard/crm', '/dashboard/conta', '/dashboard/ajuda', '/dashboard/assinatura'];
 
 // `busca`: termos extras para a busca do menu achar a tela por outro nome.
 const NAV_ITEMS = [
@@ -452,6 +456,16 @@ function DashboardLayoutConteudo({ children }: { children: React.ReactNode }) {
     }).catch(() => {});
   }, []);
 
+  // Celular = só o CRM (pedido do Ruan, 15/12): os painéis não cabem na tela. Vale
+  // para empresa com o CRM ativo; as outras seguem vendo tudo.
+  const isPhone = useIsPhone();
+  const soCrmNoCelular = isPhone && crmEnabled;
+  const abreNoCelular = (href: string) =>
+    TELAS_NO_CELULAR.some((base) => href === base || href.startsWith(base + '/'));
+  useEffect(() => {
+    if (soCrmNoCelular && !abreNoCelular(pathname)) router.replace(TELA_INICIAL_CRM);
+  }, [soCrmNoCelular, pathname, router]);
+
   // Conversas não respondidas: quem está esperando resposta só aparecia dentro
   // do CRM — de qualquer outra tela ninguém ficava sabendo. O número vem do
   // banco (GET /crm/unread-count), não da lista carregada: o contador antigo
@@ -498,6 +512,7 @@ function DashboardLayoutConteudo({ children }: { children: React.ReactNode }) {
       if (item.href.startsWith('/dashboard/crm') && !crmVisible) continue;
       if (item.roles && (!user || !item.roles.includes(user.role))) continue;
       if (!podeAbrir(user, item.href)) continue;
+      if (soCrmNoCelular && !abreNoCelular(item.href)) continue;
       const filhos = (('children' in item ? item.children : undefined) as NavChild[] | undefined) ?? [];
       // O "Dashboard" puro só abriria a aba padrão — as abas já estão na lista.
       if (item.href !== '/dashboard') {
@@ -510,7 +525,7 @@ function DashboardLayoutConteudo({ children }: { children: React.ReactNode }) {
     }
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [crmVisible, user, temGrowth, canBroadcast, isVendedor]);
+  }, [crmVisible, user, temGrowth, canBroadcast, isVendedor, soCrmNoCelular]);
 
   useEffect(() => {
     if (!isTrafficManager) return;
@@ -540,7 +555,8 @@ function DashboardLayoutConteudo({ children }: { children: React.ReactNode }) {
 
   const renderNavLinks = (expanded: boolean) =>
     NAV_ITEMS
-      .filter((item) => (!item.href.startsWith('/dashboard/crm') || crmVisible) && podeAbrir(user, item.href))
+      .filter((item) => (!item.href.startsWith('/dashboard/crm') || crmVisible) && podeAbrir(user, item.href)
+        && (!soCrmNoCelular || abreNoCelular(item.href)))
       .map((item) => {
       const exact = 'exact' in item && item.exact;
       const childItems = (('children' in item ? item.children : undefined) as NavChild[] | undefined)

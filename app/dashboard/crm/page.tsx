@@ -8,6 +8,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import AvisosNoCelular from '@/components/AvisosNoCelular';
 import GravadorAudio from '@/components/GravadorAudio';
+import { useIsPhone } from '@/hooks/useIsPhone';
 import { useAuth } from '@/context/AuthContext';
 import { Dropdown, Chevron, usePopover } from '@/components/Dropdown';
 import { apiService, API_BASE_URL } from '@/lib/api';
@@ -16,6 +17,7 @@ import type {
   CrmStatus, CrmStage, CrmSummary, CrmClientSummary, CrmClientDetail,
   CrmSale, CrmOrigin, CrmLostReasonOption, CrmDiscardReasonOption, CrmClientTypeOption, CrmTagOption, CrmCustomOriginOption, CrmQuickReply, User, CrmWaStatus, CrmWaMessage,
   CrmTask, CrmTaskType, CrmReport, CrmEvent, CardMessage, IgMessage, CrmProduct, CrmQualityAnalysis,
+  CrmClosedThisMonth, CrmClosedClient,
 } from '@/types';
 
 // Foto de perfil do WhatsApp com fallback nas iniciais (URL assinada pode expirar)
@@ -393,19 +395,6 @@ function playDing() {
 // Abaixo de 768px o CRM troca o kanban (colunas que rolam para o lado) por três
 // telas com barra embaixo: Conversas · Funil · Tarefas. O computador não muda.
 
-function useIsPhone(): boolean {
-  const [isPhone, setIsPhone] = useState(
-    () => typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches,
-  );
-  useEffect(() => {
-    const mq = window.matchMedia('(max-width: 767px)');
-    const onChange = () => setIsPhone(mq.matches);
-    mq.addEventListener('change', onChange);
-    return () => mq.removeEventListener('change', onChange);
-  }, []);
-  return isPhone;
-}
-
 type PhoneView = 'conversas' | 'funil' | 'tarefas';
 
 // "agora", "12 min", "3 h", "ontem", "08/11"
@@ -554,6 +543,11 @@ export default function CrmPage() {
   const [winSaleTarget, setWinSaleTarget] = useState<Pick<CrmSale, 'id' | 'value' | 'items'> | null>(null);
   const [itemsSaleTarget, setItemsSaleTarget] = useState<CrmSale | null>(null);
   const [loseSaleTarget, setLoseSaleTarget] = useState<Pick<CrmSale, 'id' | 'value'> | null>(null);
+  // Colunas fixas do kanban: fechados no mês corrente (zeram no dia 1º).
+  const [closedMonth, setClosedMonth] = useState<CrmClosedThisMonth | null>(null);
+  // Arrastou para "Venda ganha" um card SEM venda aberta: o modal pede o valor e cria a venda.
+  const [winNewSaleClient, setWinNewSaleClient] = useState<{ id: string; name: string } | null>(null);
+  const [celebrateWin, setCelebrateWin] = useState(0);
   const [showStagesEditor, setShowStagesEditor] = useState(false);
   const [showLostReasonsEditor, setShowLostReasonsEditor] = useState(false);
   const [showDiscardReasonsEditor, setShowDiscardReasonsEditor] = useState(false);
@@ -595,7 +589,7 @@ export default function CrmPage() {
       setStatus(st.data);
       if (!st.data.enabled) { setLoading(false); return; }
 
-      const [sum, cl, tk, un] = await Promise.all([
+      const [sum, cl, tk, un, fechados] = await Promise.all([
         apiService.getCrmSummary(),
         apiService.getCrmClients({
           take: 100,
@@ -608,12 +602,16 @@ export default function CrmPage() {
         }),
         apiService.getCrmTasks('open'),
         apiService.getCrmUnreadCount(),
+        apiService.getCrmClosedThisMonth(
+          filterResponsibleRef.current ? { responsibleId: filterResponsibleRef.current } : undefined,
+        ),
       ]);
       if (seq !== reqSeqRef.current) return; // resposta velha — chegou outra depois
       if (movingRef.current > 0 && !opts?.force) return; // drag em andamento — preserva o otimista
       if (sum.success) setSummary(sum.data);
       if (tk.success) setTasks(tk.data);
       if (un.success) setUnreadTotal(un.data.count);
+      if (fechados.success) setClosedMonth(fechados.data);
       if (cl.success) {
         setClients(cl.data.clients);
         setTotalClients(cl.data.total);
@@ -956,13 +954,20 @@ export default function CrmPage() {
       void handleRemoveFromFunnel(clientId);
       return;
     }
-    if (!openSale) {
-      showToast('error', 'Crie uma venda no card antes de marcar como ganha/perdida.');
-      void openClient(clientId);
+    if (!client) return;
+    if (kind === 'win') {
+      // Sem venda aberta: o modal pede o valor, cria a venda e já ganha.
+      if (!openSale) setWinNewSaleClient({ id: client.id, name: client.name });
+      else setWinSaleTarget({ id: openSale.id, value: openSale.value });
       return;
     }
-    if (kind === 'win') setWinSaleTarget({ id: openSale.id, value: openSale.value });
-    else setLoseSaleTarget({ id: openSale.id, value: openSale.value });
+    if (!openSale) {
+      // Sem venda não há o que perder: o lead é descartado (com motivo), sem criar venda de R$ 0.
+      showToast('success', 'Este card não tem venda aberta: escolha o motivo para descartar o lead.');
+      setDiscardTarget({ id: client.id, name: client.name });
+      return;
+    }
+    setLoseSaleTarget({ id: openSale.id, value: openSale.value });
   };
 
   const handleRemoveFromFunnel = async (clientId: string) => {
@@ -1199,7 +1204,7 @@ export default function CrmPage() {
   // ─── CRM ativo: board ────────────────────────────────────────────────
 
   // Filtros client-side sobre a lista carregada
-  const filtered = clients.filter((c) =>
+  const passaFiltros = (c: CrmClientSummary) =>
     (!filterUnread || hasUnread(c)) &&
     (!filterResponsible || c.responsibleId === filterResponsible ||
       (filterResponsible === '_none' && !c.responsibleId)) &&
@@ -1208,8 +1213,8 @@ export default function CrmPage() {
     (!filterClientType || c.clientType === filterClientType) &&
     (!filterSale ||
       (filterSale === 'won' && c.sales.some((s) => s.status === 'WON')) ||
-      (filterSale === 'lost' && c.sales.some((s) => s.status === 'LOST')))
-  );
+      (filterSale === 'lost' && c.sales.some((s) => s.status === 'LOST')));
+  const filtered = clients.filter(passaFiltros);
   const hasActiveFilter = filterUnread || !!filterResponsible || !!filterTag || !!filterOrigin || !!filterClientType || !!filterSale || !!filterPeriod;
 
   // Período: grava no ref e recarrega do servidor (mesmo caminho do filtro de não respondidos).
@@ -1251,6 +1256,16 @@ export default function CrmPage() {
     const closed = lastClosedAt(c);
     return !!(closed && c.lastInboundAt && c.lastInboundAt > closed);
   });
+
+  // Colunas fixas "Venda ganha"/"Venda perdida" (fechados no mês). Quem está em
+  // Recorrente aparece só lá: voltou a falar e espera decisão. A busca é do servidor
+  // na lista do funil; aqui casa pelo nome na tela.
+  const recorrenteIds = new Set(returningClients.map((c) => c.id));
+  const termo = search.trim().toLowerCase();
+  const colunaFechada = (lista: CrmClosedClient[] | undefined) => (lista ?? []).filter((c) =>
+    !recorrenteIds.has(c.id) && passaFiltros(c) && (!termo || c.name.toLowerCase().includes(termo)));
+  const wonColumn = colunaFechada(closedMonth?.won.clients);
+  const lostColumn = colunaFechada(closedMonth?.lost.clients);
 
   // Kanban client-based: o card é o LEAD, agrupado por client.stageId. A venda
   // (dinheiro) é opcional — o valor do card é a soma das vendas abertas.
@@ -1295,10 +1310,14 @@ export default function CrmPage() {
     ...(pendingClients.length > 0 ? [{ id: '_novos', name: 'Novos contatos', count: pendingClients.length, color: 'var(--accent)' }] : []),
     ...(returningClients.length > 0 ? [{ id: '_recorrente', name: 'Recorrente', count: returningClients.length, color: 'var(--badge-warn-text)' }] : []),
     ...status.stages.map((st) => ({ id: st.id, name: st.name, count: (clientsByStage.get(st.id) ?? []).length, color: stageColor(st) })),
+    { id: '_ganha', name: 'Venda ganha', count: wonColumn.length, color: 'var(--badge-success-text)' },
+    { id: '_perdida', name: 'Venda perdida', count: lostColumn.length, color: 'var(--badge-error-text)' },
   ];
   const phoneStageAtiva = phoneStageTabs.find((t) => t.id === phoneStage) ?? phoneStageTabs[0];
   const phoneFunilLista = phoneStageAtiva?.id === '_novos' ? pendingClients
     : phoneStageAtiva?.id === '_recorrente' ? returningClients
+    : phoneStageAtiva?.id === '_ganha' ? wonColumn
+    : phoneStageAtiva?.id === '_perdida' ? lostColumn
     : (clientsByStage.get(phoneStageAtiva?.id ?? '') ?? []);
   const tasksDue = tasks.filter((t) => taskTone(t.dueAt) !== 'future').length;
 
@@ -1911,6 +1930,86 @@ export default function CrmPage() {
             </div>
           );
         })}
+        {/* Colunas FIXAS do sistema (15/12): fechados no mês corrente, zeram no dia 1º.
+            Soltar aqui ganha/perde a venda; arrastar daqui para fora é bloqueado
+            (recompra = nova venda, que devolve o card ao Novo Lead). */}
+        {([
+          { kind: 'win' as const, nome: 'Venda ganha', cor: 'var(--badge-success-text)', fundo: 'var(--badge-success-bg)', lista: wonColumn, real: closedMonth?.won.total ?? 0 },
+          { kind: 'lose' as const, nome: 'Venda perdida', cor: 'var(--badge-error-text)', fundo: 'var(--badge-error-bg)', lista: lostColumn, real: closedMonth?.lost.total ?? 0 },
+        ]).map((col) => {
+          const alvo = dropOutcome === col.kind && draggingClientId !== null;
+          const soNaTela = hasActiveFilter || !!termo;
+          const total = col.lista.reduce((acc, c) => acc + c.lastClosed.value, 0);
+          return (
+            <div
+              key={col.kind}
+              className="ui-card w-64 shrink-0 !p-3.5 transition-colors relative overflow-hidden"
+              style={alvo ? { border: `1px dashed ${col.cor}`, backgroundColor: col.fundo } : undefined}
+              onDragOver={(e) => { e.preventDefault(); if (dropOutcome !== col.kind) setDropOutcome(col.kind); }}
+              onDragLeave={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node) && dropOutcome === col.kind) setDropOutcome(null);
+              }}
+              onDrop={(e) => { e.preventDefault(); handleOutcomeDrop(col.kind, e.dataTransfer.getData('text/plain').split('|')[0] ?? ''); }}
+            >
+              {col.kind === 'win' && celebrateWin > 0 && (
+                <span key={celebrateWin} className="cx-win-flash pointer-events-none absolute inset-0 rounded-[inherit]" aria-hidden />
+              )}
+              <div className="flex items-baseline justify-between mb-1">
+                <span className="text-sm font-bold flex items-center gap-1.5" style={{ color: 'var(--text-primary)' }}>
+                  <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: col.cor }} aria-hidden />
+                  {col.nome}
+                </span>
+                <span
+                  className="text-xs tabular-nums"
+                  style={{ fontFamily: 'var(--font-mono-cx), monospace', color: 'var(--text-muted)' }}
+                  title={!soNaTela && col.real > col.lista.length ? `${col.real} no mês · ${col.lista.length} desenhados (os mais recentes)` : undefined}
+                >
+                  {!soNaTela && col.real > col.lista.length ? `${col.lista.length} de ${col.real}` : col.lista.length}
+                </span>
+              </div>
+              <div className="text-xs mb-3 tabular-nums" style={{ color: 'var(--text-secondary)' }}>
+                {col.kind === 'win' ? `${fmtMoney(!soNaTela ? (closedMonth?.won.value ?? 0) : total)} · este mês` : 'Este mês'}
+              </div>
+              <div className="space-y-2">
+                {col.lista.map((client) => (
+                  <button
+                    key={client.id}
+                    onClick={() => openClient(client.id)}
+                    title="Venda fechada: para nova compra, crie uma venda no card"
+                    className="ui-inset w-full text-left p-3 transition-colors hover:border-[var(--border-md)]"
+                  >
+                    <div className="flex items-center gap-2">
+                      <WaAvatar url={client.waAvatarUrl} name={client.name} className="w-6 h-6 text-[10px] shrink-0" />
+                      <div className="text-sm font-medium truncate flex-1 min-w-0 flex items-center gap-1.5" style={{ color: 'var(--text-primary)' }}>
+                        <span className="truncate">{client.name}</span>
+                        {hasUnread(client) && <UnreadDot lastInboundAt={client.lastInboundAt} />}
+                      </div>
+                      <span className="text-[10px] shrink-0" style={{ color: 'var(--text-muted)' }} title="Dia do fechamento">
+                        {new Date(client.lastClosed.closedAt).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })}
+                      </span>
+                    </div>
+                    {col.kind === 'win' && (
+                      <div className="mt-1.5 text-sm font-semibold truncate" style={{ color: 'var(--text-primary)' }}>
+                        {fmtMoney(client.lastClosed.value)}
+                      </div>
+                    )}
+                    <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                      <OriginPill origin={client.origin} customOrigin={client.customOrigin} />
+                      {client.responsible && (
+                        <span className="text-[10px] truncate max-w-[120px]" style={{ color: 'var(--text-muted)' }}>{client.responsible.name}</span>
+                      )}
+                    </div>
+                  </button>
+                ))}
+                {col.lista.length === 0 && (
+                  <div className="text-xs text-center py-4" style={{ color: 'var(--text-muted)' }}>
+                    {alvo ? 'Solte aqui' : '—'}
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        })}
       </div>
       {/* Setas de navegação — só quando há funil fora da tela; escondidas durante
           o arrasto de card (a borda já rola sozinha) */}
@@ -1936,37 +2035,9 @@ export default function CrmPage() {
       )}
       </div>
 
-      {/* Zonas de desfecho — etapa é caminho, ganho/perda é destino. Só existem durante o arrasto. */}
+      {/* Tirar do funil — só existe durante o arrasto. Ganhar/perder é soltar nas colunas fixas. */}
       {draggingClientId && (
         <div className="flex gap-3 mt-3">
-          <div
-            onDragOver={(e) => { e.preventDefault(); if (dropOutcome !== 'win') setDropOutcome('win'); }}
-            onDragLeave={() => dropOutcome === 'win' && setDropOutcome(null)}
-            onDrop={(e) => { e.preventDefault(); handleOutcomeDrop('win', e.dataTransfer.getData('text/plain').split('|')[0] ?? ''); }}
-            className="flex-1 rounded-xl py-4 text-center text-sm font-semibold transition-all"
-            style={{
-              border: `2px dashed var(--badge-success-text)`,
-              color: 'var(--badge-success-text)',
-              backgroundColor: dropOutcome === 'win' ? 'var(--badge-success-bg)' : 'transparent',
-              transform: dropOutcome === 'win' ? 'scale(1.01)' : 'none',
-            }}
-          >
-            ✓ Soltar aqui para GANHAR
-          </div>
-          <div
-            onDragOver={(e) => { e.preventDefault(); if (dropOutcome !== 'lose') setDropOutcome('lose'); }}
-            onDragLeave={() => dropOutcome === 'lose' && setDropOutcome(null)}
-            onDrop={(e) => { e.preventDefault(); handleOutcomeDrop('lose', e.dataTransfer.getData('text/plain').split('|')[0] ?? ''); }}
-            className="flex-1 rounded-xl py-4 text-center text-sm font-semibold transition-all"
-            style={{
-              border: `2px dashed var(--badge-error-text)`,
-              color: 'var(--badge-error-text)',
-              backgroundColor: dropOutcome === 'lose' ? 'var(--badge-error-bg)' : 'transparent',
-              transform: dropOutcome === 'lose' ? 'scale(1.01)' : 'none',
-            }}
-          >
-            ✗ Soltar aqui para PERDER
-          </div>
           <div
             onDragOver={(e) => { e.preventDefault(); if (dropOutcome !== 'remove') setDropOutcome('remove'); }}
             onDragLeave={() => dropOutcome === 'remove' && setDropOutcome(null)}
@@ -2190,6 +2261,25 @@ export default function CrmPage() {
             try {
               await apiService.winCrmSale(winSaleTarget.id, value !== undefined ? { value } : undefined);
               setWinSaleTarget(null);
+              setCelebrateWin(Date.now());
+              showToast('success', 'Venda ganha! 🎉');
+              await refreshDetail();
+            } catch (err) { showToast('error', apiErrorMsg(err, 'Erro ao registrar ganho.')); }
+          }}
+        />
+      )}
+
+      {winNewSaleClient && (
+        <WinModal
+          sale={{ id: '', value: 0 }}
+          onClose={() => setWinNewSaleClient(null)}
+          onConfirm={async (value) => {
+            if (!value) return;
+            try {
+              const nova = await apiService.createCrmSale(winNewSaleClient.id, { value });
+              await apiService.winCrmSale(nova.data.id);
+              setWinNewSaleClient(null);
+              setCelebrateWin(Date.now());
               showToast('success', 'Venda ganha! 🎉');
               await refreshDetail();
             } catch (err) { showToast('error', apiErrorMsg(err, 'Erro ao registrar ganho.')); }

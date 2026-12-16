@@ -367,3 +367,22 @@ input:-webkit-autofill { -webkit-text-fill-color: var(--text-primary); -webkit-b
 .ajuda-arrasta { animation: ajuda-arrasta 1.6s ease-in-out infinite alternate; }
 @keyframes ajuda-arrasta { from { transform: translate(0, 0) rotate(0); } to { transform: translate(0, 26px) rotate(-3deg); } }
 @media (prefers-reduced-motion: reduce) { .ajuda-entra, .ajuda-arrasta { animation: none; } }
+
+/* CRM: brilho verde na coluna "Venda ganha" quando uma venda é ganha (pedido do Ruan, 15/12). */
+@keyframes cx-win-flash {
+  0% { opacity: 0; box-shadow: inset 0 0 0 0 var(--badge-success-text); background-color: transparent; }
+  20% { opacity: 1; box-shadow: inset 0 0 0 2px var(--badge-success-text); background-color: var(--badge-success-bg); }
+  100% { opacity: 0; box-shadow: inset 0 0 0 2px var(--badge-success-text); background-color: var(--badge-success-bg); }
+}
+.cx-win-flash { animation: cx-win-flash 1.6s ease-out forwards; }
+@media (prefers-reduced-motion: reduce) { .cx-win-flash { animation-duration: 0.01s; } }
+
+/* iPhone dá zoom ao focar campo com fonte < 16px e não volta sozinho (caso da Roberta, 15/12).
+   No celular todo campo de texto usa 16px. Sem maximum-scale: o zoom com os dedos continua. */
+@media (max-width: 767px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]),
+  textarea,
+  select {
+    font-size: 16px;
+  }
+}

@@ -1234,6 +1234,12 @@ class ApiService {
     return response.data;
   }
 
+  // Colunas fixas "Venda ganha" / "Venda perdida": cards fechados no mês corrente (Brasília).
+  async getCrmClosedThisMonth(params?: { responsibleId?: string }): Promise<{ success: boolean; data: import('@/types').CrmClosedThisMonth }> {
+    const response = await this.client.get('/crm/closed-this-month', { params });
+    return response.data;
+  }
+
   async createCrmClient(data: { name: string; phone: string; origin?: string; customOrigin?: string; responsibleId?: string; notes?: string }): Promise<{ success: boolean; message: string; data: { client: import('@/types').CrmClientSummary; created: boolean } }> {
     const response = await this.client.post('/crm/clients', data);
     return response.data;

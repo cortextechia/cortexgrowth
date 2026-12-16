@@ -1145,6 +1145,16 @@ export interface CrmEvent {
   createdAt: string;
 }
 
+// Card das colunas fixas: `lastClosed` é a última venda fechada (a que decide a coluna).
+export interface CrmClosedClient extends CrmClientSummary {
+  lastClosed: { id: string; status: 'WON' | 'LOST'; value: number; closedAt: string };
+}
+export interface CrmClosedThisMonth {
+  monthStart: string;
+  won: { clients: CrmClosedClient[]; total: number; value: number };
+  lost: { clients: CrmClosedClient[]; total: number };
+}
+
 export interface CrmClientDetail extends Omit<CrmClientSummary, 'sales' | 'openSales'> {
   sales: CrmSale[];
   events: CrmEvent[];
