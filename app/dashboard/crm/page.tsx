@@ -361,6 +361,8 @@ const input = {
 } as const;
 
 const ADMIN_ROLES = ['ADMIN', 'SUPER_ADMIN', 'TRAFFIC_MANAGER'];
+// Cards que cada coluna do kanban desenha de saída (os mais recentes da etapa).
+const POR_COLUNA = 30;
 
 // Som de mensagem nova: dois bipes curtos gerados no Web Audio (sem arquivo).
 // O navegador só libera áudio depois que a pessoa interagiu com a página — até
@@ -580,6 +582,8 @@ export default function CrmPage() {
   // nenhum refresh sobrescreve a lista enquanto um movimento está em andamento
   const reqSeqRef = useRef(0);
   const movingRef = useRef(0);
+  // Quantos cards cada coluna pede ao servidor além dos POR_COLUNA ("Carregar mais").
+  const stageTakeRef = useRef<Record<string, number>>({});
 
   const loadAll = useCallback(async (searchTerm?: string, opts?: { force?: boolean }) => {
     const seq = ++reqSeqRef.current;
@@ -599,6 +603,12 @@ export default function CrmPage() {
           ...(filterUnreadRef.current ? { unread: true } : {}),
           ...(filterResponsibleRef.current ? { responsibleId: filterResponsibleRef.current } : {}),
           ...periodRef.current,
+          // Cada coluna traz os seus mais recentes: com só os 100 da org inteira,
+          // etapa de leads antigos ficava vazia ("0 de 20").
+          perStage: POR_COLUNA,
+          ...(Object.keys(stageTakeRef.current).length > 0
+            ? { stageTake: Object.entries(stageTakeRef.current).map(([id, n]) => `${id}:${n}`).join(',') }
+            : {}),
         }),
         apiService.getCrmTasks('open'),
         apiService.getCrmUnreadCount(),
@@ -613,7 +623,10 @@ export default function CrmPage() {
       if (un.success) setUnreadTotal(un.data.count);
       if (fechados.success) setClosedMonth(fechados.data);
       if (cl.success) {
-        setClients(cl.data.clients);
+        // Lista + cards de cada coluna, sem repetir. Os da coluna que não vieram na lista
+        // são mais antigos que todos dela, então entram no fim e a ordem se mantém.
+        const naLista = new Set(cl.data.clients.map((c) => c.id));
+        setClients([...cl.data.clients, ...(cl.data.stageClients ?? []).filter((c) => !naLista.has(c.id))]);
         setTotalClients(cl.data.total);
         setByStage(cl.data.byStage ?? null);
         setPeriodByOrigin(cl.data.byOrigin ?? null);
@@ -645,6 +658,16 @@ export default function CrmPage() {
   }, []);
 
   useEffect(() => { loadAll(); }, [loadAll]);
+
+  // "Carregar mais" de uma coluna: ela passa a pedir mais POR_COLUNA cards. Fica gravado
+  // no ref, então o polling continua trazendo a coluna do tamanho que a pessoa abriu.
+  const [carregandoColuna, setCarregandoColuna] = useState<string | null>(null);
+  const carregarMaisNaColuna = async (stageId: string, naTela: number) => {
+    stageTakeRef.current = { ...stageTakeRef.current, [stageId]: naTela + POR_COLUNA };
+    setCarregandoColuna(stageId);
+    await loadAll(searchRef.current.trim() || undefined, { force: true });
+    setCarregandoColuna(null);
+  };
 
   // Listas configuráveis da org (tipos de cliente + tags): carrega quando o CRM
   // está ativo e após editar cada lista.
@@ -1794,6 +1817,11 @@ export default function CrmPage() {
           const total = items.reduce((acc, c) => acc + openValue(c), 0);
           const isDropTarget = dropStageId === stage.id && draggingClientId !== null;
           const stColor = stageColor(stage);
+          // Total real da etapa vem do servidor (mesmos filtros da lista). Com filtro que
+          // só roda no navegador (tag, origem, tipo, venda) o servidor não sabe dele: conta a tela.
+          const soNaTela = !!filterTag || !!filterOrigin || !!filterClientType || !!filterSale;
+          const real = !soNaTela && byStage ? (byStage[stage.id] ?? 0) : items.length;
+          const parcial = real > items.length;
           return (
             <div
               key={stage.id}
@@ -1824,22 +1852,13 @@ export default function CrmPage() {
                     </span>
                   )}
                 </span>
-                {(() => {
-                  // Total real da etapa vem do servidor (mesmos filtros da lista). Com filtro que
-                  // só roda no navegador (tag, origem, tipo, venda) o servidor não sabe dele: conta a tela.
-                  const soNaTela = !!filterTag || !!filterOrigin || !!filterClientType || !!filterSale;
-                  const real = !soNaTela && byStage ? (byStage[stage.id] ?? 0) : items.length;
-                  const parcial = real > items.length;
-                  return (
-                    <span
-                      className="text-xs tabular-nums"
-                      style={{ fontFamily: 'var(--font-mono-cx), monospace', color: parcial ? 'var(--text-secondary)' : 'var(--text-muted)' }}
-                      title={parcial ? `${real} leads nesta etapa · ${items.length} desenhados (os mais recentes). Use a busca ou Contatos para os outros.` : undefined}
-                    >
-                      {parcial ? `${items.length} de ${real}` : real}
-                    </span>
-                  );
-                })()}
+                <span
+                  className="text-xs tabular-nums"
+                  style={{ fontFamily: 'var(--font-mono-cx), monospace', color: parcial ? 'var(--text-secondary)' : 'var(--text-muted)' }}
+                  title={parcial ? `${real} leads nesta etapa · ${items.length} na tela (os mais recentes). "Carregar mais" no fim da coluna.` : undefined}
+                >
+                  {parcial ? `${items.length} de ${real}` : real}
+                </span>
               </div>
               <div className="text-xs mb-3 tabular-nums" style={{ color: 'var(--text-secondary)' }}>{fmtMoney(total)}</div>
               <div className="space-y-2">
@@ -1921,10 +1940,22 @@ export default function CrmPage() {
                   </button>
                   );
                 })}
-                {items.length === 0 && (
+                {items.length === 0 && !parcial && (
                   <div className="text-xs text-center py-4" style={{ color: 'var(--text-muted)' }}>
                     {isDropTarget ? 'Solte aqui' : '—'}
                   </div>
+                )}
+                {parcial && (
+                  <button
+                    type="button"
+                    className="ui-btn ui-btn-secondary w-full justify-center text-xs"
+                    disabled={carregandoColuna === stage.id}
+                    onClick={() => void carregarMaisNaColuna(stage.id, items.length)}
+                  >
+                    {carregandoColuna === stage.id
+                      ? 'Carregando...'
+                      : `Carregar mais · faltam ${real - items.length}`}
+                  </button>
                 )}
               </div>
             </div>
