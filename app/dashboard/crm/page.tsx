@@ -17,7 +17,7 @@ import type {
   CrmStatus, CrmStage, CrmSummary, CrmClientSummary, CrmClientDetail,
   CrmSale, CrmOrigin, CrmLostReasonOption, CrmDiscardReasonOption, CrmClientTypeOption, CrmTagOption, CrmCustomOriginOption, CrmQuickReply, User, CrmWaStatus, CrmWaMessage,
   CrmTask, CrmTaskType, CrmReport, CrmEvent, CardMessage, IgMessage, CrmProduct, CrmQualityAnalysis,
-  CrmClosedThisMonth, CrmClosedClient,
+  CrmClosedThisMonth, CrmClosedClient, CrmPoolItem, CrmPreviousConversation,
 } from '@/types';
 
 // Foto de perfil do WhatsApp com fallback nas iniciais (URL assinada pode expirar)
@@ -66,6 +66,9 @@ const EVENT_LABELS: Record<string, string> = {
   AUTO_MESSAGE_SKIPPED: 'Mensagem automática não enviada',
   MOVE_SKIPPED: 'Automação não moveu o card',
   CONDITION_CHECKED: 'Condição da automação',
+  POOL_RELEASED: 'Foi para a fila da equipe (sem resposta)',
+  POOL_CLAIMED: 'Pegou o lead da fila',
+  POOL_ANSWERED: 'Respondido: saiu da fila da equipe',
 };
 
 // Evento de tarefa carrega o nome que a pessoa deu (payload.title) — sem ele o
@@ -290,6 +293,74 @@ function DiscardBadge({ client, className = '' }: {
   );
 }
 
+// Fila da equipe: há quanto tempo o lead espera, em palavras curtas.
+function esperaHa(iso: string): string {
+  const min = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 60_000));
+  if (min < 60) return `${min} min`;
+  const h = Math.floor(min / 60);
+  if (h < 24) return min % 60 ? `${h} h ${min % 60} min` : `${h} h`;
+  const d = Math.floor(h / 24);
+  return d === 1 ? '1 dia' : `${d} dias`;
+}
+
+// Card pego da fila: veio de outro vendedor e ainda não teve resposta de quem pegou.
+// Some sozinho na 1ª mensagem enviada (o backend limpa o handoff).
+function HandoffBadge({ nome, className = '' }: { nome: string; className?: string }) {
+  return (
+    <span
+      className={`inline-flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 rounded max-w-full truncate ${className}`}
+      style={{ backgroundColor: 'var(--badge-warn-bg)', color: 'var(--badge-warn-text)' }}
+      title={`Este lead estava com ${nome}, ficou sem resposta e foi para a fila da equipe. Responda para o aviso sumir.`}
+    >
+      ↪ Veio de {nome} · sem resposta
+    </span>
+  );
+}
+
+// Card da coluna "Disponíveis". Quem não é o dono só abre depois de pegar.
+function PoolCard({ item, meuId, podeAbrir, podePegar, ocupado, onOpen, onClaim }: {
+  item: CrmPoolItem;
+  meuId: string | undefined;
+  podeAbrir: boolean;
+  podePegar: boolean;
+  ocupado: boolean;
+  onOpen: () => void;
+  onClaim: () => void;
+}) {
+  const meu = !!meuId && item.responsibleId === meuId;
+  const de = item.handoffFromName ?? 'sem responsável';
+  const corpo = (
+    <>
+      <div className="flex items-center gap-2 mb-1">
+        <WaAvatar url={item.waAvatarUrl} name={item.name} className="w-6 h-6 text-[10px]" />
+        <div className="text-sm font-medium truncate flex-1" style={{ color: 'var(--text-primary)' }}>{item.name}</div>
+      </div>
+      <div className="text-xs mb-1.5" style={{ color: 'var(--text-muted)' }}>
+        <ContactLine phone={item.phone} igUsername={item.igUsername} />
+      </div>
+      <div className="flex items-start gap-1.5 text-xs mb-2" style={{ color: 'var(--text-secondary)' }}>
+        <span className="w-1.5 h-1.5 rounded-full shrink-0 mt-1.5" style={{ backgroundColor: 'var(--badge-warn-text)' }} aria-hidden />
+        <span>
+          {meu ? 'Era seu' : <>Veio de <strong style={{ color: 'var(--text-primary)' }}>{de}</strong></>}
+          {' · '}sem resposta há {esperaHa(item.waitingSince)}
+        </span>
+      </div>
+    </>
+  );
+  return (
+    <div className="ui-inset p-3">
+      {podeAbrir
+        ? <button onClick={onOpen} className="w-full text-left" title="Abrir a conversa">{corpo}</button>
+        : <div title="Pegue o lead para abrir a conversa">{corpo}</div>}
+      {podePegar && (
+        <button onClick={onClaim} disabled={ocupado} className="ui-btn ui-btn-primary ui-btn-sm w-full !py-1.5 !text-xs">
+          {ocupado ? 'Pegando…' : meu ? 'Pegar de volta' : 'Pegar'}
+        </button>
+      )}
+    </div>
+  );
+}
+
 // Selo do design system: anúncio pago (Meta/Google) em limão, o resto em tom suave.
 function OriginPill({ origin, customOrigin }: { origin: CrmOrigin; customOrigin?: string | null }) {
   const pago = origin === 'META' || origin === 'GOOGLE';
@@ -361,6 +432,9 @@ const input = {
 } as const;
 
 const ADMIN_ROLES = ['ADMIN', 'SUPER_ADMIN', 'TRAFFIC_MANAGER'];
+// Fila da equipe: quem vê (espelha GET /crm/pool) e quem pega (POST /claim).
+const FILA_ROLES = ['ADMIN', 'SUPER_ADMIN', 'TRAFFIC_MANAGER', 'USER'];
+const PEGA_DA_FILA_ROLES = ['ADMIN', 'USER'];
 // Cards que cada coluna do kanban desenha de saída (os mais recentes da etapa).
 const POR_COLUNA = 30;
 
@@ -441,11 +515,84 @@ function PhoneClientRow({ client, stage, valor, onOpen, children }: {
               <span className="truncate">Fora do funil</span>
             )}
             {valor > 0 && <span className="shrink-0 tabular-nums" style={{ color: 'var(--text-primary)' }}>· {fmtMoney(valor)}</span>}
+            {client.handoffFromName && <HandoffBadge nome={client.handoffFromName} className="shrink-0" />}
             {unread && <span className="ml-auto shrink-0"><UnreadDot lastInboundAt={client.lastInboundAt} /></span>}
           </div>
         </div>
       </button>
       {children && <div className="mt-2 pl-14 flex gap-2">{children}</div>}
+    </div>
+  );
+}
+
+// Conversa que ficou no número de outro vendedor (lead pego da fila). Só leitura e só
+// texto: a mídia mora na instância do outro número e não é baixada por aqui. Carrega
+// ao clicar, para não consultar a Evolution de outro vendedor a cada card aberto.
+function ConversaAnterior({ clientId, clientName }: { clientId: string; clientName: string }) {
+  const [aberta, setAberta] = useState(false);
+  const [estado, setEstado] = useState<'carregando' | 'ok' | 'erro'>('carregando');
+  const [conversas, setConversas] = useState<CrmPreviousConversation[]>([]);
+  useEffect(() => {
+    if (!aberta) return;
+    let vivo = true;
+    apiService.getCrmPreviousMessages(clientId)
+      .then((r) => { if (vivo) { setConversas(r.data.conversations); setEstado('ok'); } })
+      .catch(() => { if (vivo) setEstado('erro'); });
+    return () => { vivo = false; };
+  }, [aberta, clientId]);
+  const primeiro = clientName.split(' ')[0] || clientName;
+  const fmtTs = (ts: number) =>
+    new Date(ts * 1000).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  return (
+    <div className="mt-4 rounded-lg p-3" style={{ backgroundColor: 'var(--bg-elevated)', border: '1px solid var(--border)' }}>
+      <button onClick={() => { if (!aberta) setEstado('carregando'); setAberta(!aberta); }} className="w-full flex items-center justify-between gap-2 text-left" aria-expanded={aberta}>
+        <span>
+          <span className="block text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Conversa anterior</span>
+          <span className="block text-xs" style={{ color: 'var(--text-secondary)' }}>
+            O que o lead falou com quem atendia antes. Sua resposta sai pelo seu número.
+          </span>
+        </span>
+        <Chevron open={aberta} />
+      </button>
+      {aberta && (
+        <div className="mt-3">
+          {estado === 'carregando' && <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>Carregando…</p>}
+          {estado === 'erro' && <p className="text-xs" style={{ color: 'var(--badge-error-text)' }}>Não deu para ler a conversa anterior agora. Tente de novo em instantes.</p>}
+          {estado === 'ok' && conversas.length === 0 && (
+            <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>Nenhuma mensagem encontrada no WhatsApp de quem atendia antes.</p>
+          )}
+          {estado === 'ok' && conversas.map((c) => (
+            <div key={c.userId ?? 'org'} className="mb-3 last:mb-0">
+              <p className="text-xs font-semibold mb-1.5" style={{ color: 'var(--text-secondary)' }}>
+                No WhatsApp de {c.userName ?? 'outro vendedor'}
+              </p>
+              {c.unavailable ? (
+                <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>O WhatsApp de {c.userName ?? 'quem atendia'} não respondeu agora.</p>
+              ) : (
+                <div className="space-y-1 max-h-72 overflow-y-auto pr-1">
+                  {c.messages.map((m) => (
+                    <div key={m.id} className={`flex ${m.fromMe ? 'justify-end' : 'justify-start'}`}>
+                      <div
+                        className="max-w-[85%] rounded-lg px-2.5 py-1.5"
+                        style={{ backgroundColor: m.fromMe ? 'var(--accent-dim)' : 'var(--bg-surface)', border: '1px solid var(--border)' }}
+                      >
+                        <span className="block text-[10px] font-semibold" style={{ color: 'var(--text-secondary)' }}>
+                          {m.fromMe ? (c.userName ?? 'Vendedor') : primeiro}
+                        </span>
+                        <p className="text-xs whitespace-pre-wrap break-words" style={{ color: 'var(--text-primary)' }}>
+                          {m.text || (m.mediaType ? '[anexo]' : '')}
+                        </p>
+                        <span className="block text-right text-[10px]" style={{ color: 'var(--text-muted)' }}>{fmtTs(m.timestamp)}</span>
+                      </div>
+                    </div>
+                  ))}
+                  {c.hasMore && <p className="text-[11px] text-center" style={{ color: 'var(--text-muted)' }}>Mostrando as 50 últimas</p>}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -500,6 +647,9 @@ function PhoneBottomNav({ view, onChange, unread, tasksDue }: {
 export default function CrmPage() {
   const { user } = useAuth();
   const isAdmin = ADMIN_ROLES.includes(user?.role ?? '');
+  const veFila = FILA_ROLES.includes(user?.role ?? '');
+  const podePegar = PEGA_DA_FILA_ROLES.includes(user?.role ?? '');
+  const [pool, setPool] = useState<CrmPoolItem[]>([]);
 
   const [blingDraft, setBlingDraft] = useState<{ clientId: string; text: string } | null>(null);
   const [status, setStatus] = useState<CrmStatus | null>(null);
@@ -658,6 +808,25 @@ export default function CrmPage() {
   }, []);
 
   useEffect(() => { loadAll(); }, [loadAll]);
+
+  // Fila da equipe: lista à parte (o card de outro vendedor não vem no /clients do vendedor).
+  // Falha não derruba o kanban: a coluna só não atualiza neste ciclo e o erro vai pro console.
+  const loadPool = useCallback(async () => {
+    if (!veFila) return;
+    try {
+      const r = await apiService.getCrmPool();
+      if (r.success) setPool(r.data);
+    } catch (err) {
+      console.warn('[crm] fila da equipe indisponível', err);
+    }
+  }, [veFila]);
+  useEffect(() => {
+    if (!status?.enabled) return;
+    void loadPool();
+    const t = setInterval(() => void loadPool(), 15000);
+    window.addEventListener('focus', loadPool);
+    return () => { clearInterval(t); window.removeEventListener('focus', loadPool); };
+  }, [status?.enabled, loadPool]);
 
   // "Carregar mais" de uma coluna: ela passa a pedir mais POR_COLUNA cards. Fica gravado
   // no ref, então o polling continua trazendo a coluna do tamanho que a pessoa abriu.
@@ -1056,6 +1225,26 @@ export default function CrmPage() {
     }
   };
 
+  // Pegar da fila: vira responsável, entra no funil e o card abre. 409 = alguém pegou antes
+  // (a mensagem traz o nome); a fila recarrega para o card sumir.
+  const handleClaim = async (clientId: string) => {
+    setTriaging((prev) => new Set(prev).add(clientId));
+    try {
+      await apiService.claimCrmClient(clientId);
+      setPool((prev) => prev.filter((p) => p.id !== clientId));
+      // Já conhecido: sem isto o card que acabou de entrar na lista daria o aviso de "lead novo".
+      knownIdsRef.current?.add(clientId);
+      await loadAll(searchRef.current.trim() || undefined, { force: true });
+      showToast('success', 'Lead é seu agora.');
+      void openClient(clientId);
+    } catch (err) {
+      showToast('error', apiErrorMsg(err, 'Não foi possível pegar o lead.'));
+    } finally {
+      void loadPool();
+      setTriaging((prev) => { const next = new Set(prev); next.delete(clientId); return next; });
+    }
+  };
+
   const handleDiscard = async (clientId: string, reason: string) => {
     setTriaging((prev) => new Set(prev).add(clientId));
     try {
@@ -1265,7 +1454,9 @@ export default function CrmPage() {
 
   // Triagem: contato novo do WhatsApp espera Aceitar/Rejeitar antes de entrar
   // no funil. Rejeitado sai do board (o card e a conversa continuam existindo).
-  const pendingClients = filtered.filter((c) => c.triageStatus === 'PENDING');
+  // Card na fila aparece só em "Disponíveis" (o dono também o vê ali, com "Pegar de volta").
+  const poolIds = new Set(pool.map((p) => p.id));
+  const pendingClients = filtered.filter((c) => c.triageStatus === 'PENDING' && !poolIds.has(c.id));
 
   // "Recorrente": cliente já RESOLVIDO (comprou/fechou) que voltou a falar no
   // WhatsApp DEPOIS do fechamento (mensagem não lida após a última venda fechada).
@@ -1299,7 +1490,7 @@ export default function CrmPage() {
   // (stageId null) → o card sai do funil. Reabre via Aceitar ou nova venda.
   const clientsByStage = new Map<string, CrmClientSummary[]>();
   for (const c of filtered) {
-    if (c.triageStatus !== 'ACCEPTED' || !c.stageId) continue;
+    if (c.triageStatus !== 'ACCEPTED' || !c.stageId || poolIds.has(c.id)) continue;
     if (!clientsByStage.has(c.stageId)) clientsByStage.set(c.stageId, []);
     clientsByStage.get(c.stageId)!.push(c);
   }
@@ -1330,6 +1521,7 @@ export default function CrmPage() {
     return st ? { name: st.name, color: stageColor(st) } : null;
   };
   const phoneStageTabs = [
+    ...(pool.length > 0 ? [{ id: '_fila', name: 'Disponíveis', count: pool.length, color: 'var(--badge-warn-text)' }] : []),
     ...(pendingClients.length > 0 ? [{ id: '_novos', name: 'Novos contatos', count: pendingClients.length, color: 'var(--accent)' }] : []),
     ...(returningClients.length > 0 ? [{ id: '_recorrente', name: 'Recorrente', count: returningClients.length, color: 'var(--badge-warn-text)' }] : []),
     ...status.stages.map((st) => ({ id: st.id, name: st.name, count: (clientsByStage.get(st.id) ?? []).length, color: stageColor(st) })),
@@ -1651,7 +1843,18 @@ export default function CrmPage() {
                   );
                 })}
               </div>
-              {phoneFunilLista.length === 0 ? (
+              {phoneStageAtiva?.id === '_fila' ? (
+                <div className="space-y-2">
+                  {pool.map((p) => (
+                    <PoolCard
+                      key={p.id} item={p} meuId={user?.id}
+                      podeAbrir={isAdmin || p.responsibleId === user?.id}
+                      podePegar={podePegar} ocupado={triaging.has(p.id)}
+                      onOpen={() => openClient(p.id)} onClaim={() => void handleClaim(p.id)}
+                    />
+                  ))}
+                </div>
+              ) : phoneFunilLista.length === 0 ? (
                 <p className="py-12 text-center text-sm" style={{ color: 'var(--text-secondary)' }}>Nenhum card nesta etapa.</p>
               ) : phoneFunilLista.map((c) => (
                 <PhoneClientRow key={c.id} client={c} stage={phoneStageOf(c)} valor={openValue(c)} onOpen={() => openClient(c.id)}>
@@ -1699,6 +1902,33 @@ export default function CrmPage() {
         onMouseDown={onBoardMouseDown}
         onDragOver={onBoardDragOver}
       >
+        {/* Fila da equipe — lead que ninguém respondeu no prazo da automação. O primeiro
+            que pegar fica com ele; só aparece quando há alguém esperando. */}
+        {pool.length > 0 && (
+          <div className="ui-card w-64 shrink-0 !p-3.5">
+            <div className="flex items-baseline justify-between mb-1">
+              <span className="text-sm font-bold flex items-center gap-1.5" style={{ color: 'var(--text-primary)' }}>
+                <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: 'var(--badge-warn-text)' }} aria-hidden />
+                Disponíveis
+              </span>
+              <span className="text-xs tabular-nums" style={{ fontFamily: 'var(--font-mono-cx), monospace', color: 'var(--text-muted)' }}>{pool.length}</span>
+            </div>
+            <div className="text-xs mb-3" style={{ color: 'var(--text-muted)' }}>
+              Sem resposta no prazo · quem pegar primeiro fica com o lead
+            </div>
+            <div className="space-y-2">
+              {pool.map((p) => (
+                <PoolCard
+                  key={p.id} item={p} meuId={user?.id}
+                  podeAbrir={isAdmin || p.responsibleId === user?.id}
+                  podePegar={podePegar} ocupado={triaging.has(p.id)}
+                  onOpen={() => openClient(p.id)} onClaim={() => void handleClaim(p.id)}
+                />
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* Triagem — só aparece quando há contato esperando decisão */}
         {pendingClients.length > 0 && (
           <div className="ui-card ui-card-hl w-64 shrink-0 !p-3.5">
@@ -1918,6 +2148,7 @@ export default function CrmPage() {
                       <OriginPill origin={client.origin} customOrigin={client.customOrigin} />
                       <FollowUpChip iso={client.nextFollowUpAt} />
                       <DiscardBadge client={client} />
+                      {client.handoffFromName && <HandoffBadge nome={client.handoffFromName} />}
                       {client.tags.slice(0, 2).map((tag) => {
                         const tc = tagColor(tag);
                         return (
@@ -4112,6 +4343,11 @@ function ClientDrawer(props: {
                   options={stages.map((st) => ({ value: st.id, label: st.name }))}
                 />
               </div>
+            )}
+
+            {/* Lead pego da fila da equipe: a conversa ficou no WhatsApp de quem atendia antes. */}
+            {(!mobileConv) && detail.events.some((e) => e.type === 'POOL_CLAIMED') && (
+              <ConversaAnterior clientId={detail.id} clientName={detail.name} />
             )}
 
             {/* Triagem — mesmo Aceitar/Rejeitar da coluna "Novos contatos", agora dentro

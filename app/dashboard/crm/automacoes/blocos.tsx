@@ -60,6 +60,7 @@ export const BLOCKS: Record<string, BlockDef> = {
   SALE_WON:      { kind: 'trigger', icon: 'check', label: 'Venda ganha' },
   SALE_LOST:     { kind: 'trigger', icon: 'cross', label: 'Venda perdida' },
   MESSAGE_CONTAINS: { kind: 'trigger', icon: 'note', label: 'Mensagem contém…' },
+  LEAD_WAITING:  { kind: 'trigger', icon: 'clock', label: 'Lead esperando resposta' },
 
   MOVE_STAGE:    { kind: 'action',  icon: 'cols',  label: 'Mover para etapa' },
   ASSIGN:        { kind: 'action',  icon: 'user',  label: 'Atribuir responsável' },
@@ -69,13 +70,14 @@ export const BLOCKS: Record<string, BlockDef> = {
   ADD_NOTE:      { kind: 'action',  icon: 'note',  label: 'Registrar nota' },
   DISCARD:       { kind: 'action',  icon: 'ban',   label: 'Descartar lead' },
   SEND_MESSAGE:  { kind: 'action',  icon: 'send',  label: 'Enviar mensagem' },
+  RELEASE_TO_POOL: { kind: 'action', icon: 'user', label: 'Liberar para a equipe' },
 
   WAIT:          { kind: 'control', icon: 'hour',  label: 'Esperar' },
   CONDITION:     { kind: 'condition', icon: 'split', label: 'Horário comercial?' },
 };
 export const KIND_LABEL: Record<Kind, string> = { trigger: 'QUANDO', action: 'AÇÃO', control: 'ESPERA', condition: 'SE' };
 
-export const TRIGGER_IDS: CrmAutomationTrigger[] = ['NEW_LEAD', 'MESSAGE_CONTAINS', 'STAGE_ENTERED', 'STAGE_IDLE', 'NO_REPLY', 'LEAD_SILENT', 'SALE_WON', 'SALE_LOST'];
+export const TRIGGER_IDS: CrmAutomationTrigger[] = ['NEW_LEAD', 'MESSAGE_CONTAINS', 'STAGE_ENTERED', 'STAGE_IDLE', 'NO_REPLY', 'LEAD_WAITING', 'LEAD_SILENT', 'SALE_WON', 'SALE_LOST'];
 
 /** Quem escreveu a mensagem que o gatilho "Mensagem contém…" lê. */
 export const QUEM_FALA: { id: 'LEAD' | 'SELLER' | 'ANY'; label: string; frase: string }[] = [
@@ -88,10 +90,10 @@ const palavras = (cfg: Record<string, unknown>) =>
 const quemFala = (cfg: Record<string, unknown>) => QUEM_FALA.find((q) => q.id === cfg.from) ?? QUEM_FALA[0]!;
 const MAX_MSGS = 3;
 
-export const ACTION_IDS: CrmAutomationStepType[] = ['SEND_MESSAGE', 'MOVE_STAGE', 'ASSIGN', 'ADD_TAG', 'CREATE_TASK', 'SET_FOLLOWUP', 'ADD_NOTE', 'DISCARD'];
-// Vendedor não tem "Atribuir responsável": a automação dele só age nos cards dele,
-// e passar o card para outro é decisão da empresa (o backend recusa igual).
-export const ACTION_IDS_VENDEDOR = ACTION_IDS.filter((t) => t !== 'ASSIGN');
+export const ACTION_IDS: CrmAutomationStepType[] = ['SEND_MESSAGE', 'MOVE_STAGE', 'ASSIGN', 'RELEASE_TO_POOL', 'ADD_TAG', 'CREATE_TASK', 'SET_FOLLOWUP', 'ADD_NOTE', 'DISCARD'];
+// Vendedor não tem "Atribuir responsável" nem "Liberar para a equipe": a automação dele
+// só age nos cards dele, e passar o card para outro é decisão da empresa (o backend recusa igual).
+export const ACTION_IDS_VENDEDOR = ACTION_IDS.filter((t) => t !== 'ASSIGN' && t !== 'RELEASE_TO_POOL');
 /** Tira o "Atribuir" de um modelo pronto (os modelos não têm condição, então a lista é linear). */
 export const semAtribuir = (steps: CrmAutomationStep[]) => steps.filter((s) => s.type !== 'ASSIGN');
 // Mesma regra do backend: nos outros gatilhos o robô falaria no meio de uma
@@ -154,9 +156,19 @@ export interface Receita {
   trigger: CrmAutomationTrigger;
   cfg: (stages: CrmStage[]) => Record<string, unknown>;
   steps: (stages: CrmStage[]) => CrmAutomationStep[];
+  /** Só a empresa usa (vendedor não vê o modelo). */
+  soEmpresa?: boolean;
 }
 
 export const RECEITAS: Receita[] = [
+  {
+    nome: 'Fila da equipe',
+    descricao: 'Lead sem resposta em 20 minutos fica disponível para todos os vendedores. Quem pegar primeiro fica com ele.',
+    trigger: 'LEAD_WAITING',
+    cfg: () => ({ minutes: 20 }),
+    steps: () => [{ type: 'RELEASE_TO_POOL' }],
+    soEmpresa: true,
+  },
   {
     nome: 'Boas-vindas no WhatsApp',
     descricao: 'Quem chega (ou volta a falar) recebe resposta na hora, com o nome do vendedor que vai atender.',
@@ -350,6 +362,17 @@ export function ParamsGatilho({ trigger, cfg, stages, onChange }: {
             onChange={(e) => set({ hours: Number(e.target.value) })} style={{ ...inputStyle, width: 96 }} />
         </Campo>
       )}
+      {trigger === 'LEAD_WAITING' && (
+        <>
+          <Campo rotulo="Minutos sem resposta">
+            <input type="number" min={5} max={1440} value={Number(cfg.minutes ?? 20)}
+              onChange={(e) => set({ minutes: Number(e.target.value) })} style={{ ...inputStyle, width: 96 }} />
+          </Campo>
+          <p className="text-[12px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+            Conta da mensagem do lead que ninguém respondeu. Só vale resposta enviada por uma pessoa: abrir a conversa ou mensagem automática não conta.
+          </p>
+        </>
+      )}
       {trigger === 'LEAD_SILENT' && (
         <Campo rotulo="Horas sem o lead responder">
           <input type="number" min={1} max={720} value={Number(cfg.hours ?? 24)}
@@ -471,6 +494,13 @@ export function ParamsPasso({ passo, stages, motivos, onChange }: {
           </p>
         </div>
       );
+    case 'RELEASE_TO_POOL':
+      return (
+        <p className="text-[12px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+          O card aparece na coluna &quot;Disponíveis&quot; do funil de todos os vendedores, com o nome de quem atendia.
+          O primeiro que clicar em &quot;Pegar&quot; vira o responsável e responde pelo WhatsApp dele.
+        </p>
+      );
     case 'DISCARD':
       return (
         <Campo rotulo="Motivo">
@@ -540,6 +570,7 @@ export function novoPasso(tipo: CrmAutomationStepType, stages: CrmStage[], motiv
     case 'DISCARD':      return { type: tipo, reason: motivos[0] ?? '' };
     case 'WAIT':         return { type: tipo, days: 3 };
     case 'SEND_MESSAGE': return { type: tipo, message: 'Oi {nome}, aqui é {vendedor}! ' };
+    case 'RELEASE_TO_POOL': return { type: tipo };
     case 'CONDITION':    return { type: tipo, check: 'BUSINESS_HOURS', yes: 0, schedule: EXPEDIENTE_PADRAO };
   }
 }
@@ -549,6 +580,7 @@ export function cfgPadrao(t: CrmAutomationTrigger, stages: CrmStage[]): Record<s
   if (t === 'STAGE_IDLE') return { stageId: stages[0]?.id, days: 7 };
   if (t === 'NO_REPLY') return { hours: 4 };
   if (t === 'LEAD_SILENT') return { hours: 24 };
+  if (t === 'LEAD_WAITING') return { minutes: 20 };
   if (t === 'MESSAGE_CONTAINS') return { words: [], from: 'LEAD' };
   return {};
 }
@@ -562,6 +594,7 @@ export function fraseGatilho(t: CrmAutomationTrigger, cfg: Record<string, unknow
     case 'STAGE_IDLE':    return `um card ficar ${Number(cfg.days ?? 7)} dia(s) parado em ${nomeEtapa(cfg.stageId as string, stages)}`;
     case 'NO_REPLY':      return `um lead ficar ${Number(cfg.hours ?? 4)}h sem resposta`;
     case 'LEAD_SILENT':   return `o lead ficar ${Number(cfg.hours ?? 24)}h sem responder a nossa mensagem`;
+    case 'LEAD_WAITING':  return `um lead ficar ${Number(cfg.minutes ?? 20)} min esperando resposta`;
     case 'SALE_WON':      return 'uma venda for ganha';
     case 'SALE_LOST':     return cfg.reason ? `uma venda for perdida por ${cfg.reason}` : 'uma venda for perdida';
     case 'MESSAGE_CONTAINS': {
@@ -578,6 +611,7 @@ export function rotuloGatilho(t: CrmAutomationTrigger, cfg: Record<string, unkno
     case 'STAGE_IDLE':  return `${BLOCKS[t]!.label} · ${Number(cfg.days ?? 7)} dias`;
     case 'NO_REPLY':    return `${BLOCKS[t]!.label} · ${Number(cfg.hours ?? 4)}h`;
     case 'LEAD_SILENT': return `${BLOCKS[t]!.label} · ${Number(cfg.hours ?? 24)}h`;
+    case 'LEAD_WAITING': return `${BLOCKS[t]!.label} · ${Number(cfg.minutes ?? 20)} min`;
     default:            return BLOCKS[t]!.label;
   }
 }
@@ -590,6 +624,7 @@ export function resumoGatilho(t: CrmAutomationTrigger, cfg: Record<string, unkno
     case 'STAGE_IDLE':    return `${nomeEtapa(cfg.stageId as string, stages)} · ${Number(cfg.days ?? 7)} dias`;
     case 'NO_REPLY':      return `Vendedor sem responder · ${Number(cfg.hours ?? 4)}h`;
     case 'LEAD_SILENT':   return `Lead calado · ${Number(cfg.hours ?? 24)}h`;
+    case 'LEAD_WAITING':  return `Ninguém respondeu · ${Number(cfg.minutes ?? 20)} min`;
     case 'SALE_WON':      return 'Em qualquer etapa';
     case 'SALE_LOST':     return cfg.reason ? `Motivo: ${cfg.reason}` : 'Qualquer motivo';
     case 'MESSAGE_CONTAINS': {
@@ -611,6 +646,7 @@ export function resumoPasso(s: CrmAutomationStep, stages: CrmStage[]): string {
     case 'DISCARD':      return s.reason || 'escolha o motivo';
     case 'WAIT':         return `${s.days ?? 0} dia(s)`;
     case 'SEND_MESSAGE': return s.message?.trim() || 'escreva a mensagem';
+    case 'RELEASE_TO_POOL': return 'Coluna "Disponíveis" · quem pegar fica';
     case 'CONDITION':    return resumoExpediente(s.schedule ?? EXPEDIENTE_PADRAO);
   }
 }
@@ -641,6 +677,7 @@ function frasePasso(s: CrmAutomationStep, stages: CrmStage[]): string {
     case 'DISCARD':      return `descartar o lead com o motivo ${s.reason || '…'}`;
     case 'WAIT':         return `esperar ${s.days} dias`;
     case 'SEND_MESSAGE': return `enviar pelo WhatsApp "${(s.message ?? '').trim() || '…'}"`;
+    case 'RELEASE_TO_POOL': return 'liberar o lead para a equipe (o primeiro vendedor que pegar fica com ele)';
     case 'CONDITION':    return 'ver se é horário comercial';
   }
 }
@@ -767,6 +804,19 @@ export function checarFluxo(editor: Editor, stages: CrmStage[]): Aviso[] {
     nivel: 'info',
     texto: 'Uma cobrança por vez: depois de enviada, só volta a cobrar quando o lead falar de novo. Promoção de Disparos não conta como conversa.',
   });
+  const libera = editor.steps.some((s) => s.type === 'RELEASE_TO_POOL');
+  if (libera && editor.trigger !== 'LEAD_WAITING') out.push({
+    nivel: 'err',
+    texto: '"Liberar para a equipe" só vale no gatilho "Lead esperando resposta".',
+  });
+  if (editor.trigger === 'LEAD_WAITING') {
+    const min = Number(editor.cfg.minutes);
+    if (!Number.isInteger(min) || min < 5 || min > 1440) out.push({ nivel: 'err', texto: 'Minutos sem resposta deve ficar entre 5 e 1440.' });
+    if (libera) out.push({
+      nivel: 'info',
+      texto: 'O lead continua com o responsável até alguém pegar. Se ele responder antes, sai da fila e fica com ele. Quem pega também tem este prazo para responder.',
+    });
+  }
   if (editor.steps.some((s) => s.type === 'DISCARD' && !s.reason)) {
     out.push({ nivel: 'err', texto: 'O descarte exige um motivo — escolha na lista da sua organização.' });
   }

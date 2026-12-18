@@ -1481,6 +1481,18 @@ class ApiService {
     return response.data;
   }
 
+  /** Fila da equipe: leads que ninguém respondeu no prazo e qualquer vendedor pode pegar. */
+  async getCrmPool(): Promise<{ success: boolean; data: import('@/types').CrmPoolItem[] }> {
+    const response = await this.client.get('/crm/pool');
+    return response.data;
+  }
+
+  /** Pega o lead da fila: vira responsável e o card entra no funil. 409 = alguém pegou antes. */
+  async claimCrmClient(clientId: string): Promise<{ success: boolean; message: string }> {
+    const response = await this.client.post(`/crm/clients/${clientId}/claim`);
+    return response.data;
+  }
+
   /** Tira o card do funil sem mexer em venda nem descarte. Recusa (400) com venda aberta. */
   async removeCrmClientFromFunnel(clientId: string): Promise<{ success: boolean; message: string }> {
     const response = await this.client.post(`/crm/clients/${clientId}/remove-from-funnel`);
@@ -1606,6 +1618,12 @@ class ApiService {
 
   async getCrmWhatsappMessages(clientId: string, limit = 50): Promise<{ success: boolean; data: { available: boolean; stale?: boolean; hasMore?: boolean; messages: import('@/types').CrmWaMessage[] } }> {
     const response = await this.client.get(`/crm/whatsapp/clients/${clientId}/messages`, { params: { limit } });
+    return response.data;
+  }
+
+  /** Conversa que ficou no WhatsApp de outro vendedor (lead pego da fila). Só leitura. */
+  async getCrmPreviousMessages(clientId: string): Promise<{ success: boolean; data: { conversations: import('@/types').CrmPreviousConversation[] } }> {
+    const response = await this.client.get(`/crm/whatsapp/clients/${clientId}/messages/previous`);
     return response.data;
   }
 

@@ -25,7 +25,7 @@ const GRUPOS: { id: Grupo; label: string; triggers: CrmAutomationTrigger[] }[] =
   { id: 'novo',     label: 'Lead novo',    triggers: ['NEW_LEAD'] },
   { id: 'mensagem', label: 'Mensagem',     triggers: ['MESSAGE_CONTAINS'] },
   { id: 'etapa',    label: 'Etapa',        triggers: ['STAGE_ENTERED', 'STAGE_IDLE'] },
-  { id: 'silencio', label: 'Sem resposta', triggers: ['NO_REPLY', 'LEAD_SILENT'] },
+  { id: 'silencio', label: 'Sem resposta', triggers: ['NO_REPLY', 'LEAD_WAITING', 'LEAD_SILENT'] },
   { id: 'venda',    label: 'Venda',        triggers: ['SALE_WON', 'SALE_LOST'] },
 ];
 type Estado = 'todas' | 'ligadas' | 'desligadas';
@@ -360,7 +360,7 @@ export default function AutomacoesPage() {
           Abra um, ajuste os prazos e salve. Ele começa a rodar assim que for criado — dá para desligar no card.
         </p>
         <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 260px), 1fr))' }}>
-          {RECEITAS.map((r) => (
+          {RECEITAS.filter((r) => !(isVendedor && r.soEmpresa)).map((r) => (
             <button key={r.nome} type="button" onClick={() => abrirReceita(r)}
               className="ui-card flex flex-col !p-0 overflow-hidden text-left transition-transform hover:-translate-y-0.5">
               <Miniatura trigger={r.trigger} steps={isVendedor ? semAtribuir(r.steps(stages)) : r.steps(stages)} />

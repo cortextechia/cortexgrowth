@@ -975,11 +975,11 @@ export interface CrmStage {
 // em NEW_LEAD e LEAD_SILENT.
 export type CrmAutomationTrigger =
   | 'NEW_LEAD' | 'STAGE_ENTERED' | 'STAGE_IDLE' | 'NO_REPLY' | 'LEAD_SILENT' | 'SALE_WON' | 'SALE_LOST'
-  | 'MESSAGE_CONTAINS';
+  | 'MESSAGE_CONTAINS' | 'LEAD_WAITING';
 
 export type CrmAutomationStepType =
   | 'MOVE_STAGE' | 'ASSIGN' | 'ADD_TAG' | 'CREATE_TASK'
-  | 'SET_FOLLOWUP' | 'ADD_NOTE' | 'DISCARD' | 'WAIT' | 'SEND_MESSAGE' | 'CONDITION';
+  | 'SET_FOLLOWUP' | 'ADD_NOTE' | 'DISCARD' | 'WAIT' | 'SEND_MESSAGE' | 'CONDITION' | 'RELEASE_TO_POOL';
 
 /** Expediente de um tipo de dia ("HH:MM"); null = fechado. Fuso de São Paulo. */
 export interface CrmFaixaHorario { start: string; end: string }
@@ -1133,6 +1133,37 @@ export interface CrmClientSummary {
   ltv: number;
   openSales: number;
   updatedAt: string;
+  /** Fila da equipe: quem estava com o lead quando ele foi para a fila sem resposta.
+   *  Fica até a 1ª resposta de quem pegou (null = não veio de outro vendedor). */
+  handoffFromName?: string | null;
+}
+
+/** Lead na fila da equipe ("Disponíveis"): ninguém respondeu no prazo da automação. */
+export interface CrmPoolItem {
+  id: string;
+  name: string;
+  phone: string | null;
+  igUsername: string | null;
+  origin: CrmOrigin;
+  customOrigin: string | null;
+  tags: string[];
+  waAvatarUrl: string | null;
+  poolSince: string;
+  lastInboundAt: string | null;
+  responsibleId: string | null;
+  handoffFromId: string | null;
+  handoffFromName: string | null;
+  /** Desde quando o lead espera resposta (1ª mensagem dele sem resposta). */
+  waitingSince: string;
+}
+
+/** Conversa que ficou no WhatsApp de outro vendedor (só leitura). */
+export interface CrmPreviousConversation {
+  userId: string | null;
+  userName: string | null;
+  messages: CrmWaMessage[];
+  hasMore?: boolean;
+  unavailable?: boolean;
 }
 
 export interface CrmEvent {
