@@ -1663,6 +1663,16 @@ class ApiService {
     return response.data;
   }
 
+  async editCrmWhatsappMessage(clientId: string, messageId: string, text: string): Promise<{ success: boolean; message: string }> {
+    const response = await this.client.put(`/crm/whatsapp/clients/${clientId}/messages/${encodeURIComponent(messageId)}`, { text });
+    return response.data;
+  }
+
+  async deleteCrmWhatsappMessage(clientId: string, messageId: string): Promise<{ success: boolean; message: string }> {
+    const response = await this.client.delete(`/crm/whatsapp/clients/${clientId}/messages/${encodeURIComponent(messageId)}`);
+    return response.data;
+  }
+
   // Helpers para sessão do gestor
   getSelectedClientOrgId(): string | null {
     if (typeof window === 'undefined') return null;

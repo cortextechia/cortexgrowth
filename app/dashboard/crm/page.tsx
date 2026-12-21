@@ -61,7 +61,7 @@ const EVENT_LABELS: Record<string, string> = {
   FOLLOWUP_CLEARED: 'Follow-up removido',
   TASK_CREATED: 'Tarefa criada',
   TASK_DONE: 'Tarefa concluída',
-  WA_SENT_ON_BEHALF: 'Mensagem enviada pelo WhatsApp de',
+  WA_SENT_ON_BEHALF: 'Pelo WhatsApp de',
   AUTO_MESSAGE_QUEUED: 'Mensagem automática na fila',
   AUTO_MESSAGE_SKIPPED: 'Mensagem automática não enviada',
   MOVE_SKIPPED: 'Automação não moveu o card',
@@ -77,7 +77,10 @@ const EVENT_LABELS: Record<string, string> = {
 const eventTitle = (e: CrmEvent): string => {
   if (e.type === 'WA_SENT_ON_BEHALF') {
     const nome = typeof e.payload.responsibleName === 'string' ? e.payload.responsibleName : 'outro vendedor';
-    return ` ${nome}${e.payload.kind === 'MEDIA' ? ' (anexo)' : e.payload.kind === 'AUDIO' ? ' (áudio)' : ''}`;
+    const oQue: Record<string, string> = {
+      MEDIA: 'anexo enviado', AUDIO: 'áudio enviado', EDIT: 'mensagem editada', DELETE: 'mensagem apagada',
+    };
+    return ` ${nome}: ${oQue[String(e.payload.kind)] ?? 'mensagem enviada'}`;
   }
   if (e.type === 'AUTO_MESSAGE_SKIPPED' && typeof e.payload.reason === 'string') return `: ${e.payload.reason}`;
   if (e.type === 'MOVE_SKIPPED' && typeof e.payload.reason === 'string') return `: ${e.payload.reason}`;
@@ -580,9 +583,12 @@ function ConversaAnterior({ clientId, clientName }: { clientId: string; clientNa
                         <span className="block text-[10px] font-semibold" style={{ color: 'var(--text-secondary)' }}>
                           {m.fromMe ? (c.userName ?? 'Vendedor') : primeiro}
                         </span>
-                        <p className="text-xs whitespace-pre-wrap break-words" style={{ color: 'var(--text-primary)' }}>
-                          {m.text || (m.mediaType ? '[anexo]' : '')}
-                        </p>
+                        {m.deleted ? <WaApagada msg={m} clientName={clientName} /> : (
+                          <p className="text-xs whitespace-pre-wrap break-words" style={{ color: 'var(--text-primary)' }}>
+                            {m.text || (m.mediaType ? '[anexo]' : '')}
+                          </p>
+                        )}
+                        <WaEditada msg={m} />
                         <span className="block text-right text-[10px]" style={{ color: 'var(--text-muted)' }}>{fmtTs(m.timestamp)}</span>
                       </div>
                     </div>
@@ -6015,6 +6021,39 @@ function WaConversation({ clientId, clientName, canEdit, canSend, sendingOnBehal
   // Mensagem sendo respondida (citação estilo WhatsApp)
   const [replyTo, setReplyTo] = useState<CrmWaMessage | null>(null);
   const draftRef = useRef<HTMLTextAreaElement | null>(null);
+  // Mensagem sendo editada: o texto dela ocupa o composer, e o rascunho volta no fim
+  const [editando, setEditando] = useState<CrmWaMessage | null>(null);
+  const rascunhoRef = useRef('');
+  const [confirmarApagar, setConfirmarApagar] = useState<string | null>(null);
+  const [apagando, setApagando] = useState(false);
+
+  const comecarEdicao = (m: CrmWaMessage) => {
+    if (!editando) rascunhoRef.current = draft;
+    setReplyTo(null);
+    setConfirmarApagar(null);
+    setSendError(null);
+    setEditando(m);
+    setDraft(m.text);
+  };
+  const sairDaEdicao = () => {
+    setEditando(null);
+    setDraft(rascunhoRef.current);
+  };
+  const apagar = async (m: CrmWaMessage) => {
+    setApagando(true);
+    setSendError(null);
+    try {
+      await apiService.deleteCrmWhatsappMessage(clientId, m.id);
+      if (editando?.id === m.id) sairDaEdicao();
+      if (replyTo?.id === m.id) setReplyTo(null);
+      await load(true);
+    } catch (err) {
+      setSendError(apiErrorMsg(err, 'Erro ao apagar a mensagem.'));
+    } finally {
+      setApagando(false);
+      setConfirmarApagar(null);
+    }
+  };
 
   useEffect(() => {
     if (initialDraft) setDraft(initialDraft);
@@ -6022,8 +6061,8 @@ function WaConversation({ clientId, clientName, canEdit, canSend, sendingOnBehal
 
   // Escolher "responder" leva o foco pro composer, como no WhatsApp
   useEffect(() => {
-    if (replyTo) draftRef.current?.focus();
-  }, [replyTo]);
+    if (replyTo || editando) draftRef.current?.focus();
+  }, [replyTo, editando]);
 
   const load = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
@@ -6090,15 +6129,22 @@ function WaConversation({ clientId, clientName, canEdit, canSend, sendingOnBehal
   const send = async () => {
     const text = draft.trim();
     if (!text || sending) return;
+    if (editando && text === editando.text) { sairDaEdicao(); return; }
     setSending(true);
     setSendError(null);
     try {
+      if (editando) {
+        await apiService.editCrmWhatsappMessage(clientId, editando.id, text);
+        sairDaEdicao();
+        await load(true);
+        return;
+      }
       await apiService.sendCrmWhatsappMessage(clientId, text, replyTo?.id);
       setDraft('');
       setReplyTo(null);
       await load();
     } catch (err) {
-      setSendError(apiErrorMsg(err, 'Erro ao enviar a mensagem.'));
+      setSendError(apiErrorMsg(err, editando ? 'Erro ao editar a mensagem.' : 'Erro ao enviar a mensagem.'));
     } finally {
       setSending(false);
     }
@@ -6126,7 +6172,7 @@ function WaConversation({ clientId, clientName, canEdit, canSend, sendingOnBehal
 
   // Atalho "/" — digitar /saudacao filtra as respostas rápidas pelo título;
   // ↑/↓ navega, Enter/Tab aplica, Esc limpa. Sem match, Enter envia normal.
-  const slashQuery = draft.startsWith('/') ? draft.slice(1) : null;
+  const slashQuery = !editando && draft.startsWith('/') ? draft.slice(1) : null;
   useEffect(() => {
     if (slashQuery !== null && replies === null) {
       apiService.getCrmQuickReplies().then((res) => setReplies(res.data)).catch(() => setReplies([]));
@@ -6140,6 +6186,12 @@ function WaConversation({ clientId, clientName, canEdit, canSend, sendingOnBehal
   const composerKeyDown = (e: React.KeyboardEvent) => {
     // Esc cancela a citação antes de mexer no texto (comportamento do WhatsApp).
     // Só quando o painel de respostas rápidas não está capturando o Esc.
+    if (e.key === 'Escape' && editando) {
+      // O drawer também fecha com Esc: aqui ele só cancela a edição
+      e.stopPropagation();
+      sairDaEdicao();
+      return;
+    }
     if (e.key === 'Escape' && replyTo && !slashMatches?.length) {
       setReplyTo(null);
       return;
@@ -6284,7 +6336,17 @@ function WaConversation({ clientId, clientName, canEdit, canSend, sendingOnBehal
                 <div key={m.id} id={`wa-msg-${m.id}`} className={`group flex items-center gap-1 ${m.fromMe ? 'justify-end' : 'justify-start'}`}>
                   {/* Botão responder: à esquerda nas minhas, à direita nas dela —
                       sempre do lado de fora da bolha, como no WhatsApp */}
-                  {canSend && m.fromMe && <WaReplyButton onClick={() => setReplyTo(m)} />}
+                  {canSend && m.fromMe && !m.deleted && (
+                    <>
+                      {dentroDoPrazo(m.timestamp, WA_APAGAR_ATE_S) && (
+                        <WaAcaoButton rotulo="Apagar para todos" d={ICONE_APAGAR} onClick={() => setConfirmarApagar(m.id)} />
+                      )}
+                      {!m.mediaType && !m.location && !m.editedTextUnavailable && dentroDoPrazo(m.timestamp, WA_EDITAR_ATE_S) && (
+                        <WaAcaoButton rotulo="Editar mensagem" d={ICONE_EDITAR} onClick={() => comecarEdicao(m)} />
+                      )}
+                      {!editando && <WaReplyButton onClick={() => setReplyTo(m)} />}
+                    </>
+                  )}
                   <div
                     className="max-w-[85%] rounded-lg px-2.5 py-1.5"
                     style={m.fromMe
@@ -6312,8 +6374,19 @@ function WaConversation({ clientId, clientName, canEdit, canSend, sendingOnBehal
                     )}
                     {m.mediaType && <WaMediaBubble clientId={clientId} msg={m} />}
                     {m.location && <WaLocationBubble location={m.location} />}
-                    {((!m.mediaType && !m.location) || !isMediaPlaceholder(m.text)) && (
+                    {m.deleted && <WaApagada msg={m} clientName={clientName} />}
+                    {!m.deleted && ((!m.mediaType && !m.location) || !isMediaPlaceholder(m.text)) && (
                       <p className="text-xs whitespace-pre-wrap break-words" style={{ color: 'var(--text-primary)' }}>{m.text}</p>
+                    )}
+                    <WaEditada msg={m} />
+                    {confirmarApagar === m.id && (
+                      <div className="mt-1.5 pt-1.5" style={{ borderTop: '1px solid var(--border-md)' }}>
+                        <p className="text-xs" style={{ color: 'var(--text-primary)' }}>Apagar para todos? Some também do WhatsApp do cliente.</p>
+                        <div className="flex justify-end gap-1.5 mt-1.5">
+                          <button type="button" onClick={() => setConfirmarApagar(null)} disabled={apagando} className="ui-btn ui-btn-secondary text-xs">Cancelar</button>
+                          <button type="button" onClick={() => void apagar(m)} disabled={apagando} className="ui-btn ui-btn-danger text-xs">{apagando ? 'Apagando...' : 'Apagar'}</button>
+                        </div>
+                      </div>
                     )}
                     {/* Reação fica pendurada no rodapé da bolha, como no WhatsApp */}
                     <div className="flex items-center justify-between gap-2 mt-0.5">
@@ -6331,7 +6404,7 @@ function WaConversation({ clientId, clientName, canEdit, canSend, sendingOnBehal
                       <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>{fmtTs(m.timestamp)}</span>
                     </div>
                   </div>
-                  {canSend && !m.fromMe && <WaReplyButton onClick={() => setReplyTo(m)} />}
+                  {canSend && !m.fromMe && !m.deleted && !editando && <WaReplyButton onClick={() => setReplyTo(m)} />}
                 </div>
               ))}
             </div>
@@ -6406,6 +6479,27 @@ function WaConversation({ clientId, clientName, canEdit, canSend, sendingOnBehal
               Você está respondendo pelo WhatsApp de {responsibleName ?? 'outro vendedor'}. O cliente recebe como se fosse dele; fica registrado no histórico do card.
             </div>
           )}
+          {available && canSend && editando && (
+            <div
+              className="mt-2 flex items-start gap-2 rounded-lg px-2.5 py-1.5"
+              style={{ backgroundColor: 'var(--bg-surface)', borderLeft: '3px solid var(--accent)' }}
+            >
+              <div className="flex-1 min-w-0">
+                <span className="text-[11px] font-semibold block" style={{ color: 'var(--accent)' }}>Editando mensagem</span>
+                <span className="text-[11px] block truncate" style={{ color: 'var(--text-secondary)' }}>{editando.text}</span>
+              </div>
+              <button
+                type="button"
+                onClick={sairDaEdicao}
+                className="shrink-0 text-xs px-1"
+                style={{ color: 'var(--text-secondary)' }}
+                aria-label="Cancelar edição"
+                title="Cancelar edição (Esc)"
+              >
+                ✕
+              </button>
+            </div>
+          )}
           {available && canSend && replyTo && (
             <div
               className="mt-2 flex items-start gap-2 rounded-lg px-2.5 py-1.5"
@@ -6444,7 +6538,7 @@ function WaConversation({ clientId, clientName, canEdit, canSend, sendingOnBehal
                 className="hidden"
                 onChange={(e) => { const f = e.target.files?.[0]; if (f) void sendFile(f); }}
               />
-              {!gravando && (<>
+              {!gravando && !editando && (<>
               <button
                 type="button"
                 onClick={() => void toggleReplies()}
@@ -6471,18 +6565,20 @@ function WaConversation({ clientId, clientName, canEdit, canSend, sendingOnBehal
                 {sendingFile ? '⏳' : '📎'}
               </button>
               </>)}
+              {!editando && (
               <GravadorAudio
                 disabled={sending || sendingFile}
                 onAtivo={setGravando}
                 onEnviar={async (a) => { await apiService.sendCrmWhatsappAudio(clientId, a); await load(); }}
               />
+              )}
               {!gravando && (<>
               <textarea
                 ref={draftRef}
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
                 onKeyDown={composerKeyDown}
-                placeholder={replyTo ? 'Escreva a resposta...' : 'Responder... ( / = respostas rápidas · Shift+Enter = nova linha)'}
+                placeholder={editando ? 'Novo texto da mensagem' : replyTo ? 'Escreva a resposta...' : 'Responder... ( / = respostas rápidas · Shift+Enter = nova linha)'}
                 maxLength={4096}
                 disabled={sending}
                 rows={initialDraft && draft === initialDraft ? 5 : Math.min(5, draft.split('\n').length)}
@@ -6495,7 +6591,7 @@ function WaConversation({ clientId, clientName, canEdit, canSend, sendingOnBehal
                 className="text-xs font-semibold rounded-lg px-3 py-2 disabled:opacity-50"
                 style={{ backgroundColor: 'var(--accent-dim)', border: '1px solid var(--border)', color: 'var(--text-primary)' }}
               >
-                {sending ? 'Enviando...' : 'Enviar'}
+                {editando ? (sending ? 'Salvando...' : 'Salvar') : sending ? 'Enviando...' : 'Enviar'}
               </button>
               </>)}
             </form>
@@ -6565,6 +6661,65 @@ function NoteEditor({ initial, onSave, onCancel }: {
         </button>
       </div>
     </div>
+  );
+}
+
+// Prazos do WhatsApp, iguais aos do backend (crmMessageChangeService.ts), que é quem barra
+const WA_EDITAR_ATE_S = 15 * 60;
+const WA_APAGAR_ATE_S = 48 * 60 * 60;
+const dentroDoPrazo = (ts: number, prazo: number) => Date.now() / 1000 - ts < prazo;
+
+const ICONE_EDITAR = 'M16.86 4.49l1.69-1.69a1.88 1.88 0 112.65 2.65L7.58 19.07 3 20.5l1.43-4.58L16.86 4.49z';
+const ICONE_APAGAR = 'M4 7h16M10 11v6m4-6v6M6 7l1 12a2 2 0 002 2h6a2 2 0 002-2l1-12M9 7V4h6v3';
+
+// Editar/apagar ao lado da bolha: no hover com mouse, sempre à vista no toque (sem hover)
+function WaAcaoButton({ rotulo, d, onClick }: { rotulo: string; d: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="shrink-0 opacity-0 group-hover:opacity-100 focus:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity rounded p-1"
+      style={{ color: 'var(--text-secondary)' }}
+      aria-label={rotulo}
+      title={rotulo}
+    >
+      <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+        <path strokeLinecap="round" strokeLinejoin="round" d={d} />
+      </svg>
+    </button>
+  );
+}
+
+function WaApagada({ msg, clientName }: { msg: CrmWaMessage; clientName: string }) {
+  const d = msg.deleted;
+  if (!d) return null;
+  const quem = !msg.fromMe ? ` por ${clientName}` : d.byName ? ` por ${d.byName}` : d.byCrm ? '' : ' pelo celular';
+  const quando = new Date(d.at * 1000).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  return (
+    <>
+      <p className="text-xs italic" style={{ color: 'var(--text-secondary)' }}>Mensagem apagada{quem}, {quando}</p>
+      {d.originalText && (
+        <p className="text-xs mt-1 pl-2 whitespace-pre-wrap break-words" style={{ color: 'var(--text-primary)', borderLeft: '2px solid var(--border-md)' }}>
+          {d.originalText}
+        </p>
+      )}
+    </>
+  );
+}
+
+function WaEditada({ msg }: { msg: CrmWaMessage }) {
+  if (!msg.edited) return null;
+  const texto = msg.editedTextUnavailable ? 'Editada no celular. Veja o texto novo no WhatsApp' : 'Editada';
+  if (!msg.previousTexts?.length) {
+    return <p className="text-[11px] mt-0.5" style={{ color: 'var(--text-secondary)' }}>{texto}</p>;
+  }
+  return (
+    <details className="text-[11px] mt-0.5" style={{ color: 'var(--text-secondary)' }}>
+      <summary className="cursor-pointer">{texto} · ver antes</summary>
+      {msg.previousTexts.map((t, i) => (
+        <p key={i} className="mt-1 pl-2 whitespace-pre-wrap break-words" style={{ borderLeft: '2px solid var(--border-md)' }}>{t}</p>
+      ))}
+    </details>
   );
 }
 

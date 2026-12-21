@@ -1390,6 +1390,13 @@ export interface CrmWaMessage {
   quoted?: { id: string; text: string; fromMe: boolean };
   /** Reações recebidas por esta mensagem — no máximo uma por lado da conversa */
   reactions?: { emoji: string; fromMe: boolean }[];
+  edited?: boolean;
+  /** Editada no aparelho e o texto novo não abriu: `text` é o de antes da edição */
+  editedTextUnavailable?: boolean;
+  /** Versões anteriores — só vem para admin/gestor */
+  previousTexts?: string[];
+  /** Apagada para todos. `originalText` só vem para admin/gestor */
+  deleted?: { at: number; byName: string | null; byCrm: boolean; originalText?: string };
 }
 
 export interface CreativeBriefing {
