@@ -66,7 +66,8 @@ const EVENT_LABELS: Record<string, string> = {
   AUTO_MESSAGE_SKIPPED: 'Mensagem automática não enviada',
   MOVE_SKIPPED: 'Automação não moveu o card',
   CONDITION_CHECKED: 'Condição da automação',
-  POOL_RELEASED: 'Foi para a fila da equipe (sem resposta)',
+  POOL_RELEASED: 'Foi para a fila da equipe',
+  POOL_EXPIRED: 'Acabou o horário da fila: segue com o responsável',
   POOL_CLAIMED: 'Pegou o lead da fila',
   POOL_ANSWERED: 'Respondido: saiu da fila da equipe',
 };
@@ -1902,7 +1903,7 @@ export default function CrmPage() {
         onMouseDown={onBoardMouseDown}
         onDragOver={onBoardDragOver}
       >
-        {/* Fila da equipe — lead que ninguém respondeu no prazo da automação. O primeiro
+        {/* Fila da equipe — lead liberado pela automação (prazo ou horário). O primeiro
             que pegar fica com ele; só aparece quando há alguém esperando. */}
         {pool.length > 0 && (
           <div className="ui-card w-64 shrink-0 !p-3.5">
@@ -1914,7 +1915,7 @@ export default function CrmPage() {
               <span className="text-xs tabular-nums" style={{ fontFamily: 'var(--font-mono-cx), monospace', color: 'var(--text-muted)' }}>{pool.length}</span>
             </div>
             <div className="text-xs mb-3" style={{ color: 'var(--text-muted)' }}>
-              Sem resposta no prazo · quem pegar primeiro fica com o lead
+              Quem pegar primeiro fica com o lead
             </div>
             <div className="space-y-2">
               {pool.map((p) => (

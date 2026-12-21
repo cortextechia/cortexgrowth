@@ -221,6 +221,8 @@ interface Props {
   onVoltar: () => void;
   /** Vendedor: some o bloco "Atribuir responsável". */
   vendedor?: boolean;
+  /** Quem pode ser responsável (fila da equipe por dias e horários). */
+  equipe: { id: string; name: string }[];
 }
 
 export default function FluxoCanvas(props: Props) {
@@ -231,7 +233,7 @@ export default function FluxoCanvas(props: Props) {
   );
 }
 
-function FluxoCanvasInner({ editor, setEditor, stages, motivos, salvando, modoInicial = 'editar', onSalvar, onVoltar, vendedor = false }: Props) {
+function FluxoCanvasInner({ editor, setEditor, stages, motivos, salvando, modoInicial = 'editar', onSalvar, onVoltar, vendedor = false, equipe }: Props) {
   const rf = useReactFlow();
   const [sel, setSel] = useState<Sel>('t');
   // Para onde vai o bloco clicado na lista quando há condição
@@ -596,7 +598,7 @@ function FluxoCanvasInner({ editor, setEditor, stages, motivos, salvando, modoIn
                   {TRIGGER_IDS.map((t) => <option key={t} value={t}>{BLOCKS[t]!.label}</option>)}
                 </select>
               </label>
-              <ParamsGatilho trigger={editor.trigger} cfg={editor.cfg} stages={stages} onChange={(cfg) => set({ cfg })} />
+              <ParamsGatilho trigger={editor.trigger} cfg={editor.cfg} stages={stages} equipe={vendedor ? null : equipe} onChange={(cfg) => set({ cfg })} />
               {/* Na de palavra a mensagem do lead É o gatilho: o backend grava sempre desligado. */}
               {editor.trigger !== 'MESSAGE_CONTAINS' && editor.trigger !== 'LEAD_WAITING' && (
                 <label className="flex items-center gap-2.5 text-[13px]" style={{ color: 'var(--text-secondary)' }}>

@@ -335,8 +335,10 @@ const inputStyle: React.CSSProperties = {
   color: 'var(--text-primary)', fontSize: 14, padding: '8px 10px', outline: 'none', width: '100%',
 };
 
-export function ParamsGatilho({ trigger, cfg, stages, onChange }: {
+export function ParamsGatilho({ trigger, cfg, stages, equipe, onChange }: {
   trigger: CrmAutomationTrigger; cfg: Record<string, unknown>; stages: CrmStage[];
+  /** null = automação de vendedor, que não usa dias e horários. */
+  equipe: { id: string; name: string }[] | null;
   onChange: (cfg: Record<string, unknown>) => void;
 }) {
   const set = (patch: Record<string, unknown>) => onChange({ ...cfg, ...patch });
@@ -362,7 +364,15 @@ export function ParamsGatilho({ trigger, cfg, stages, onChange }: {
             onChange={(e) => set({ hours: Number(e.target.value) })} style={{ ...inputStyle, width: 96 }} />
         </Campo>
       )}
-      {trigger === 'LEAD_WAITING' && (
+      {trigger === 'LEAD_WAITING' && equipe && (
+        <div className="ui-seg" role="group" aria-label="Quando o lead fica disponível">
+          <button type="button" aria-pressed={!faixasDaFila(cfg)} onClick={() => { if (faixasDaFila(cfg)) onChange({ minutes: 20 }); }}>Por prazo</button>
+          <button type="button" aria-pressed={!!faixasDaFila(cfg)}
+            onClick={() => { if (!faixasDaFila(cfg)) onChange({ windows: [], leadTypes: ['NEW'], owners: [] }); }}>Dias e horários</button>
+        </div>
+      )}
+      {trigger === 'LEAD_WAITING' && faixasDaFila(cfg) && <CamposFila cfg={cfg} equipe={equipe ?? []} set={set} />}
+      {trigger === 'LEAD_WAITING' && !faixasDaFila(cfg) && (
         <>
           <Campo rotulo="Minutos sem resposta">
             <input type="number" min={5} max={1440} value={Number(cfg.minutes ?? 20)}
@@ -557,6 +567,100 @@ function CamposExpediente({ valor, onChange }: { valor: CrmBusinessHours; onChan
   );
 }
 
+// ── Fila da equipe por dias e horários (21/12, pedido da Roberta) ──────────
+
+interface FaixaFila { day: number; start: string; end: string }
+/** null = modo do prazo em minutos. */
+export const faixasDaFila = (cfg: Record<string, unknown>): FaixaFila[] | null =>
+  Array.isArray(cfg.windows) ? (cfg.windows as FaixaFila[]) : null;
+
+const SEMANA = [
+  { day: 1, nome: 'Segunda' }, { day: 2, nome: 'Terça' }, { day: 3, nome: 'Quarta' }, { day: 4, nome: 'Quinta' },
+  { day: 5, nome: 'Sexta' }, { day: 6, nome: 'Sábado' }, { day: 0, nome: 'Domingo' },
+];
+const TIPOS_FILA = [
+  { id: 'NEW', nome: 'Novo', dica: 'ainda sem resposta, em Novos contatos' },
+  { id: 'ACTIVE', nome: 'Em atendimento', dica: 'já está no funil ou já foi respondido' },
+  { id: 'RETURNING', nome: 'Recorrente', dica: 'já comprou e voltou a falar' },
+];
+
+/** "Ter 13h–17h · Qui 08:30–12h" */
+function resumoFila(faixas: FaixaFila[]): string {
+  return SEMANA.flatMap((d) => faixas.filter((f) => f.day === d.day).map((f) => `${d.nome.slice(0, 3)} ${faixaTxt(f)}`)).join(' · ');
+}
+const tiposDaFila = (cfg: Record<string, unknown>) => (Array.isArray(cfg.leadTypes) ? (cfg.leadTypes as string[]) : []);
+const nomesTipos = (cfg: Record<string, unknown>) => TIPOS_FILA.filter((t) => tiposDaFila(cfg).includes(t.id)).map((t) => t.nome.toLowerCase());
+
+function CamposFila({ cfg, equipe, set }: {
+  cfg: Record<string, unknown>; equipe: { id: string; name: string }[]; set: (patch: Record<string, unknown>) => void;
+}) {
+  const faixas = faixasDaFila(cfg) ?? [];
+  const tipos = tiposDaFila(cfg);
+  const donos = Array.isArray(cfg.owners) ? (cfg.owners as string[]) : [];
+  const alterna = (l: string[], v: string) => (l.includes(v) ? l.filter((x) => x !== v) : [...l, v]);
+  const troca = (alvo: FaixaFila, patch: Partial<FaixaFila>) => set({ windows: faixas.map((f) => (f === alvo ? { ...f, ...patch } : f)) });
+  // Quem saiu da empresa continua aparecendo, para dar para desmarcar.
+  const pessoas = [
+    ...equipe, { id: '_none', name: 'Sem responsável' },
+    ...donos.filter((id) => id !== '_none' && !equipe.some((u) => u.id === id)).map((id) => ({ id, name: 'Usuário removido' })),
+  ];
+  const texto: React.CSSProperties = { color: 'var(--text-secondary)' };
+  return (
+    <div className="flex flex-col gap-4 text-[13px]" style={texto}>
+      <div role="group" aria-label="Dias e horários" className="flex flex-col gap-2">
+        {SEMANA.map(({ day, nome }) => {
+          const doDia = faixas.filter((f) => f.day === day);
+          return (
+            <div key={day} className="flex flex-col gap-1.5">
+              <div className="flex items-center gap-2">
+                <Switch on={doDia.length > 0} label={nome}
+                  onClick={() => set({ windows: doDia.length ? faixas.filter((f) => f.day !== day) : [...faixas, { day, start: '13:00', end: '17:00' }] })} />
+                <span style={{ color: 'var(--text-primary)' }}>{nome}</span>
+              </div>
+              {doDia.map((f, i) => (
+                <div key={i} className="flex flex-wrap items-center gap-2">
+                  <input type="time" aria-label={`${nome}: das`} value={f.start} onChange={(e) => troca(f, { start: e.target.value })}
+                    style={{ ...inputStyle, width: 112, padding: '6px 8px' }} />
+                  às
+                  <input type="time" aria-label={`${nome}: até`} value={f.end} onChange={(e) => troca(f, { end: e.target.value })}
+                    style={{ ...inputStyle, width: 112, padding: '6px 8px' }} />
+                  {i === doDia.length - 1 && (
+                    <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" aria-label={`Outro horário em ${nome}`}
+                      onClick={() => set({ windows: [...faixas, { day, start: '08:00', end: '12:00' }] })}>+ horário</button>
+                  )}
+                </div>
+              ))}
+            </div>
+          );
+        })}
+      </div>
+      <div role="group" aria-label="Leads de quem" className="flex flex-col gap-2">
+        <span className="text-xs">Leads de quem</span>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className="ui-filtro" aria-pressed={donos.length === 0} data-ativo={donos.length === 0} onClick={() => set({ owners: [] })}>Todos</button>
+          {pessoas.map((u) => (
+            <button key={u.id} type="button" className="ui-filtro" aria-pressed={donos.includes(u.id)} data-ativo={donos.includes(u.id)}
+              onClick={() => set({ owners: alterna(donos, u.id) })}>{u.name}</button>
+          ))}
+        </div>
+      </div>
+      <div role="group" aria-label="Tipo de lead" className="flex flex-col gap-2">
+        <span className="text-xs">Tipo de lead</span>
+        {TIPOS_FILA.map((t) => (
+          <label key={t.id} className="flex items-center gap-2">
+            <Switch on={tipos.includes(t.id)} label={t.nome} onClick={() => set({ leadTypes: alterna(tipos, t.id) })} />
+            <span><span style={{ color: 'var(--text-primary)' }}>{t.nome}</span> · {t.dica}</span>
+          </label>
+        ))}
+      </div>
+      <p className="text-[12px] leading-relaxed">
+        Horário de Brasília. Quem escrever nesses horários fica disponível em até 1 minuto, sem esperar prazo. Fora deles,
+        nenhum lead vai para a fila. Quando o horário acaba, o lead que ninguém pegou continua com o responsável.
+      </p>
+    </div>
+  );
+}
+
 // ── Helpers ────────────────────────────────────────────────────────────────
 
 export function novoPasso(tipo: CrmAutomationStepType, stages: CrmStage[], motivos: string[]): CrmAutomationStep {
@@ -594,7 +698,8 @@ export function fraseGatilho(t: CrmAutomationTrigger, cfg: Record<string, unknow
     case 'STAGE_IDLE':    return `um card ficar ${Number(cfg.days ?? 7)} dia(s) parado em ${nomeEtapa(cfg.stageId as string, stages)}`;
     case 'NO_REPLY':      return `um lead ficar ${Number(cfg.hours ?? 4)}h sem resposta`;
     case 'LEAD_SILENT':   return `o lead ficar ${Number(cfg.hours ?? 24)}h sem responder a nossa mensagem`;
-    case 'LEAD_WAITING':  return `um lead ficar ${Number(cfg.minutes ?? 20)} min esperando resposta`;
+    case 'LEAD_WAITING':  if (faixasDaFila(cfg)) return `um lead (${nomesTipos(cfg).join(', ') || '…'}) escrever em ${resumoFila(faixasDaFila(cfg)!) || '…'}`;
+      return `um lead ficar ${Number(cfg.minutes ?? 20)} min esperando resposta`;
     case 'SALE_WON':      return 'uma venda for ganha';
     case 'SALE_LOST':     return cfg.reason ? `uma venda for perdida por ${cfg.reason}` : 'uma venda for perdida';
     case 'MESSAGE_CONTAINS': {
@@ -611,7 +716,8 @@ export function rotuloGatilho(t: CrmAutomationTrigger, cfg: Record<string, unkno
     case 'STAGE_IDLE':  return `${BLOCKS[t]!.label} · ${Number(cfg.days ?? 7)} dias`;
     case 'NO_REPLY':    return `${BLOCKS[t]!.label} · ${Number(cfg.hours ?? 4)}h`;
     case 'LEAD_SILENT': return `${BLOCKS[t]!.label} · ${Number(cfg.hours ?? 24)}h`;
-    case 'LEAD_WAITING': return `${BLOCKS[t]!.label} · ${Number(cfg.minutes ?? 20)} min`;
+    case 'LEAD_WAITING': if (faixasDaFila(cfg)) return 'Fila por dias e horários';
+      return `${BLOCKS[t]!.label} · ${Number(cfg.minutes ?? 20)} min`;
     default:            return BLOCKS[t]!.label;
   }
 }
@@ -624,7 +730,8 @@ export function resumoGatilho(t: CrmAutomationTrigger, cfg: Record<string, unkno
     case 'STAGE_IDLE':    return `${nomeEtapa(cfg.stageId as string, stages)} · ${Number(cfg.days ?? 7)} dias`;
     case 'NO_REPLY':      return `Vendedor sem responder · ${Number(cfg.hours ?? 4)}h`;
     case 'LEAD_SILENT':   return `Lead calado · ${Number(cfg.hours ?? 24)}h`;
-    case 'LEAD_WAITING':  return `Ninguém respondeu · ${Number(cfg.minutes ?? 20)} min`;
+    case 'LEAD_WAITING':  if (faixasDaFila(cfg)) return resumoFila(faixasDaFila(cfg)!) || 'Marque os dias e horários';
+      return `Ninguém respondeu · ${Number(cfg.minutes ?? 20)} min`;
     case 'SALE_WON':      return 'Em qualquer etapa';
     case 'SALE_LOST':     return cfg.reason ? `Motivo: ${cfg.reason}` : 'Qualquer motivo';
     case 'MESSAGE_CONTAINS': {
@@ -810,11 +917,22 @@ export function checarFluxo(editor: Editor, stages: CrmStage[]): Aviso[] {
     texto: '"Liberar para a equipe" só vale no gatilho "Lead esperando resposta".',
   });
   if (editor.trigger === 'LEAD_WAITING') {
+    const faixas = faixasDaFila(editor.cfg);
     const min = Number(editor.cfg.minutes);
-    if (!Number.isInteger(min) || min < 5 || min > 1440) out.push({ nivel: 'err', texto: 'Minutos sem resposta deve ficar entre 5 e 1440.' });
+    if (faixas) {
+      if (faixas.length === 0) out.push({ nivel: 'err', texto: 'Marque pelo menos um dia e horário.' });
+      if (faixas.length > 21) out.push({ nivel: 'err', texto: 'Máximo de 21 horários por automação.' });
+      if (faixas.some((f) => !f.start || !f.end || f.start >= f.end)) out.push({ nivel: 'err', texto: 'Em cada horário, o fim precisa ser depois do início.' });
+      if (tiposDaFila(editor.cfg).length === 0) out.push({ nivel: 'err', texto: 'Marque pelo menos um tipo de lead.' });
+      if (editor.steps.some((s) => s.type === 'WAIT')) out.push({ nivel: 'err', texto: 'Com dias e horários marcados, o fluxo não aceita o bloco de espera.' });
+      if (tiposDaFila(editor.cfg).includes('ACTIVE')) out.push({
+        nivel: 'warn',
+        texto: '"Em atendimento" inclui conversa que o responsável está tocando: se o cliente responder no horário marcado, o lead vai para a fila.',
+      });
+    } else if (!Number.isInteger(min) || min < 5 || min > 1440) out.push({ nivel: 'err', texto: 'Minutos sem resposta deve ficar entre 5 e 1440.' });
     if (libera) out.push({
       nivel: 'info',
-      texto: 'O lead continua com o responsável até alguém pegar. Se ele responder antes, sai da fila e fica com ele. Quem pega também tem este prazo para responder.',
+      texto: `O lead continua com o responsável até alguém pegar. Se ele responder antes, sai da fila e fica com ele.${faixas ? '' : ' Quem pega também tem este prazo para responder.'}`,
     });
   }
   if (editor.steps.some((s) => s.type === 'DISCARD' && !s.reason)) {

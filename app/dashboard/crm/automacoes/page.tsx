@@ -38,6 +38,7 @@ export default function AutomacoesPage() {
 
   const [stages, setStages] = useState<CrmStage[]>([]);
   const [motivos, setMotivos] = useState<string[]>([]);
+  const [equipe, setEquipe] = useState<{ id: string; name: string }[]>([]);
   const [lista, setLista] = useState<CrmAutomation[]>([]);
   const [atividade, setAtividade] = useState<CrmAutomationActivity | null>(null);
   const [carregando, setCarregando] = useState(true);
@@ -76,6 +77,13 @@ export default function AutomacoesPage() {
       setAtividade(at?.data ?? null);
     }).finally(() => setCarregando(false));
   }, [podeConfigurar]);
+
+  // Só a automação da empresa escolhe de quem são os leads da fila.
+  useEffect(() => {
+    if (!podeConfigurar || isVendedor) return;
+    apiService.getUsers().then((r) => setEquipe((r.users ?? [])
+      .filter((u) => u.role === 'ADMIN' || u.role === 'USER').map((u) => ({ id: u.id, name: u.name })))).catch(() => {});
+  }, [podeConfigurar, isVendedor]);
 
   const abrirReceita = (r: Receita) => {
     setModoInicial('editar');
@@ -176,7 +184,7 @@ export default function AutomacoesPage() {
         <FluxoCanvas
           editor={editor} setEditor={setEditor} stages={stages} motivos={motivos}
           salvando={salvando} modoInicial={modoInicial} onSalvar={salvar} onVoltar={() => setEditor(null)}
-          vendedor={isVendedor}
+          vendedor={isVendedor} equipe={equipe}
         />
       </div>
     );
