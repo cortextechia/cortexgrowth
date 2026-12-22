@@ -4246,9 +4246,10 @@ function ClientDrawer(props: {
       } else {
         // A coluna do card não comprime abaixo de 440px: o grid é label 130px +
         // dropdown 160px + padding, então em 320px o conteúdo cortava na borda.
-        // Para uma conversa maior que isso, arrasta-se a borda do drawer também.
-        const w = clamp(window.innerWidth - e.clientX, 300, Math.max(300, drawerWidth - CARD_COL_MIN));
+        // Passou disso, o drawer alarga junto, até o limite da tela.
+        const w = clamp(window.innerWidth - e.clientX, 300, Math.max(300, window.innerWidth - 80 - CARD_COL_MIN));
         setWaWidth(w);
+        setDrawerWidth((prev) => Math.max(prev, w + CARD_COL_MIN));
       }
     };
     const onUp = () => setDragging(null);
@@ -4264,7 +4265,7 @@ function ClientDrawer(props: {
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
     };
-  }, [dragging, drawerWidth]);
+  }, [dragging]);
 
   // Persiste só ao soltar — gravar a cada pixel do arrasto é desperdício
   useEffect(() => {
