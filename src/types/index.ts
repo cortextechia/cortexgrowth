@@ -969,6 +969,17 @@ export interface CrmStage {
   requiresValue: boolean;
 }
 
+export type CrmStageDraft = { id?: string; name: string; requiresValue?: boolean; color?: string | null };
+
+/** Funil extra, além do principal ("Prospecção"). `ownerId` null = da empresa, todos usam. */
+export interface CrmFunnel {
+  id: string;
+  name: string;
+  ownerId: string | null;
+  ownerName: string | null;
+  stages: CrmStage[];
+}
+
 // ── Automações do CRM ──────────────────────────────────────────────────────
 // As ações mexem no ESTADO do card. A exceção é SEND_MESSAGE, que não envia
 // sozinha: põe a mensagem na mesma fila dos disparos (freio anti-ban) e só vale
@@ -1136,6 +1147,9 @@ export interface CrmClientSummary {
   /** Fila da equipe: quem estava com o lead quando ele foi para a fila sem resposta.
    *  Fica até a 1ª resposta de quem pegou (null = não veio de outro vendedor). */
   handoffFromName?: string | null;
+  /** Quem atendia antes da última troca de responsável (não some na resposta). */
+  previousResponsibleId?: string | null;
+  previousResponsibleName?: string | null;
 }
 
 /** Lead na fila da equipe ("Disponíveis"): ninguém respondeu no prazo da automação. */
@@ -1194,7 +1208,17 @@ export interface CrmClientDetail extends Omit<CrmClientSummary, 'sales' | 'openS
 export interface CrmStatus {
   enabled: boolean;
   kommoConnected: boolean;
+  /** Funil principal de quem está olhando: o próprio do vendedor, senão o da empresa. */
   stages: CrmStage[];
+  ownFunnel: boolean;
+  /** O admin liberou cada vendedor a montar o próprio funil. */
+  sellerFunnelsEnabled: boolean;
+  /** Principais próprios dos vendedores (vazio para quem não vê a equipe). */
+  sellerFunnels: { userId: string; name: string; stages: CrmStage[] }[];
+  /** Funis extras que esta pessoa pode ver. */
+  funnels: CrmFunnel[];
+  /** Admin que escolheu ver só os leads dele e os sem responsável. */
+  onlyMine: boolean;
   clientCount: number;
   maxClients: number | null;
 }

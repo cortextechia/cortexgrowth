@@ -1170,12 +1170,45 @@ class ApiService {
     return response.data;
   }
 
+  /** Etapas do funil principal e dos extras; as dos extras vêm com o nome do funil na frente. */
   async getCrmStages(): Promise<{ success: boolean; data: import('@/types').CrmStage[] }> {
-    const response = await this.client.get('/crm/stages');
+    const response = await this.client.get<{ success: boolean; data: (import('@/types').CrmStage & { funnelName: string | null })[] }>('/crm/stages');
+    const { success, data } = response.data;
+    return { success, data: data.map(({ funnelName, ...s }) => ({ ...s, name: funnelName ? `${funnelName} · ${s.name}` : s.name })) };
+  }
+
+  /** O vendedor abre mão do funil próprio e volta para o da empresa. */
+  async deleteMyCrmStages(): Promise<{ success: boolean; message: string }> {
+    const response = await this.client.delete('/crm/stages/mine');
     return response.data;
   }
 
-  async saveCrmStages(stages: { id?: string; name: string; requiresValue?: boolean; color?: string | null }[]): Promise<{ success: boolean; message: string; data: import('@/types').CrmStage[] }> {
+  async createCrmFunnel(name: string, stages: import('@/types').CrmStageDraft[]): Promise<{ success: boolean; message: string; data: { id: string } }> {
+    const response = await this.client.post('/crm/funnels', { name, stages });
+    return response.data;
+  }
+
+  async updateCrmFunnel(id: string, name: string, stages: import('@/types').CrmStageDraft[]): Promise<{ success: boolean; message: string }> {
+    const response = await this.client.put(`/crm/funnels/${id}`, { name, stages });
+    return response.data;
+  }
+
+  async deleteCrmFunnel(id: string): Promise<{ success: boolean; message: string }> {
+    const response = await this.client.delete(`/crm/funnels/${id}`);
+    return response.data;
+  }
+
+  async setCrmOnlyMine(onlyMine: boolean): Promise<{ success: boolean; message: string }> {
+    const response = await this.client.put('/crm/view', { onlyMine });
+    return response.data;
+  }
+
+  async setCrmSellerFunnels(enabled: boolean): Promise<{ success: boolean; message: string }> {
+    const response = await this.client.put('/crm/seller-funnels', { enabled });
+    return response.data;
+  }
+
+  async saveCrmStages(stages: import('@/types').CrmStageDraft[]): Promise<{ success: boolean; message: string; data: import('@/types').CrmStage[] }> {
     const response = await this.client.put('/crm/stages', { stages });
     return response.data;
   }
@@ -1623,12 +1656,12 @@ class ApiService {
 
   /** Conversa que ficou no WhatsApp de outro vendedor (lead pego da fila). Só leitura. */
   async getCrmPreviousMessages(clientId: string): Promise<{ success: boolean; data: { conversations: import('@/types').CrmPreviousConversation[] } }> {
-    const response = await this.client.get(`/crm/whatsapp/clients/${clientId}/messages/previous`);
+    const response = await this.client.get(`/crm/whatsapp/clients/${clientId}/messages/previous`, { params: { limit: 200 } });
     return response.data;
   }
 
-  async getCrmWaMedia(clientId: string, messageId: string): Promise<{ success: boolean; data: { base64: string; mimetype: string } }> {
-    const response = await this.client.get(`/crm/whatsapp/clients/${clientId}/media/${encodeURIComponent(messageId)}`);
+  async getCrmWaMedia(clientId: string, messageId: string, from?: string): Promise<{ success: boolean; data: { base64: string; mimetype: string } }> {
+    const response = await this.client.get(`/crm/whatsapp/clients/${clientId}/media/${encodeURIComponent(messageId)}`, from ? { params: { from } } : undefined);
     return response.data;
   }
 

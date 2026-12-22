@@ -174,7 +174,7 @@ export default function CrmDisparosPage() {
         setStatus(st.data);
         setTags(tg.data);
         setTypes(ty.data);
-        setStages([...sg.data].sort((a, b) => a.order - b.order));
+        setStages(sg.data); // já vem na ordem: principal e depois cada funil extra
         if (st.data.enabled) await loadList();
       } finally {
         setLoading(false);

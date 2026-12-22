@@ -14,7 +14,7 @@ import { Dropdown, Chevron, usePopover } from '@/components/Dropdown';
 import { apiService, API_BASE_URL } from '@/lib/api';
 import { originLabel, originOptions, originValue, parseOriginValue, originFilterOptions, matchesOriginFilter, ORIGIN_LABELS } from '@/lib/crmOrigins';
 import type {
-  CrmStatus, CrmStage, CrmSummary, CrmClientSummary, CrmClientDetail,
+  CrmStatus, CrmStage, CrmStageDraft, CrmFunnel, CrmSummary, CrmClientSummary, CrmClientDetail,
   CrmSale, CrmOrigin, CrmLostReasonOption, CrmDiscardReasonOption, CrmClientTypeOption, CrmTagOption, CrmCustomOriginOption, CrmQuickReply, User, CrmWaStatus, CrmWaMessage,
   CrmTask, CrmTaskType, CrmReport, CrmEvent, CardMessage, IgMessage, CrmProduct, CrmQualityAnalysis,
   CrmClosedThisMonth, CrmClosedClient, CrmPoolItem, CrmPreviousConversation,
@@ -321,6 +321,27 @@ function HandoffBadge({ nome, className = '' }: { nome: string; className?: stri
   );
 }
 
+// De quem é o lead e de onde ele veio. "Com Fulano" só aparece para quem vê a equipe e só
+// em lead de outra pessoa; o aviso da fila (sem resposta) vence o "Veio de".
+function SelosDeDono({ client, meuId }: { client: CrmClientSummary; meuId: string | null }) {
+  const outro = meuId && client.responsible && client.responsible.id !== meuId ? client.responsible.name : null;
+  const chip = 'inline-flex items-center text-[10px] font-medium px-1.5 py-0.5 rounded max-w-full truncate';
+  return (
+    <>
+      {outro && (
+        <span className={chip} style={{ backgroundColor: 'var(--accent-dim)', color: 'var(--text-primary)', border: '1px solid var(--accent-line)' }} title={`${outro} está atendendo este lead`}>
+          Com {outro}
+        </span>
+      )}
+      {client.handoffFromName ? <HandoffBadge nome={client.handoffFromName} /> : client.previousResponsibleName && (
+        <span className={chip} style={{ backgroundColor: 'var(--bg-surface)', color: 'var(--text-secondary)', border: '1px solid var(--border-md)' }} title={`Quem atendia antes: ${client.previousResponsibleName}`}>
+          ↪ Veio de {client.previousResponsibleName}
+        </span>
+      )}
+    </>
+  );
+}
+
 // Card da coluna "Disponíveis". Quem não é o dono só abre depois de pegar.
 function PoolCard({ item, meuId, podeAbrir, podePegar, ocupado, onOpen, onClaim }: {
   item: CrmPoolItem;
@@ -438,6 +459,8 @@ const input = {
 const ADMIN_ROLES = ['ADMIN', 'SUPER_ADMIN', 'TRAFFIC_MANAGER'];
 // Fila da equipe: quem vê (espelha GET /crm/pool) e quem pega (POST /claim).
 const FILA_ROLES = ['ADMIN', 'SUPER_ADMIN', 'TRAFFIC_MANAGER', 'USER'];
+// Quem administra E atende (o gestor não é dono de card). Espelha TEAM_TOGGLE_ROLES do backend.
+const VE_SO_OS_SEUS_ROLES = ['ADMIN', 'SUPER_ADMIN'];
 const PEGA_DA_FILA_ROLES = ['ADMIN', 'USER'];
 // Cards que cada coluna do kanban desenha de saída (os mais recentes da etapa).
 const POR_COLUNA = 30;
@@ -488,8 +511,9 @@ function fmtAgo(iso: string | null): string {
   return new Date(iso).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
 }
 
-function PhoneClientRow({ client, stage, valor, onOpen, children }: {
+function PhoneClientRow({ client, meuId, stage, valor, onOpen, children }: {
   client: CrmClientSummary;
+  meuId: string | null;
   stage: { name: string; color: string } | null;
   valor: number;
   onOpen: () => void;
@@ -519,7 +543,7 @@ function PhoneClientRow({ client, stage, valor, onOpen, children }: {
               <span className="truncate">Fora do funil</span>
             )}
             {valor > 0 && <span className="shrink-0 tabular-nums" style={{ color: 'var(--text-primary)' }}>· {fmtMoney(valor)}</span>}
-            {client.handoffFromName && <HandoffBadge nome={client.handoffFromName} className="shrink-0" />}
+            <SelosDeDono client={client} meuId={meuId} />
             {unread && <span className="ml-auto shrink-0"><UnreadDot lastInboundAt={client.lastInboundAt} /></span>}
           </div>
         </div>
@@ -529,11 +553,11 @@ function PhoneClientRow({ client, stage, valor, onOpen, children }: {
   );
 }
 
-// Conversa que ficou no número de outro vendedor (lead pego da fila). Só leitura e só
-// texto: a mídia mora na instância do outro número e não é baixada por aqui. Carrega
-// ao clicar, para não consultar a Evolution de outro vendedor a cada card aberto.
-function ConversaAnterior({ clientId, clientName }: { clientId: string; clientName: string }) {
-  const [aberta, setAberta] = useState(false);
+// Conversa que ficou no número de outro vendedor (lead transferido ou pego da fila). Só
+// leitura. Carrega ao abrir, para não consultar a Evolution de outro vendedor a cada card;
+// já nasce aberta quando não há conversa nenhuma no número de quem atende agora.
+function ConversaAnterior({ clientId, clientName, iniciaAberta }: { clientId: string; clientName: string; iniciaAberta: boolean }) {
+  const [aberta, setAberta] = useState(iniciaAberta);
   const [estado, setEstado] = useState<'carregando' | 'ok' | 'erro'>('carregando');
   const [conversas, setConversas] = useState<CrmPreviousConversation[]>([]);
   useEffect(() => {
@@ -548,12 +572,12 @@ function ConversaAnterior({ clientId, clientName }: { clientId: string; clientNa
   const fmtTs = (ts: number) =>
     new Date(ts * 1000).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
   return (
-    <div className="mt-4 rounded-lg p-3" style={{ backgroundColor: 'var(--bg-elevated)', border: '1px solid var(--border)' }}>
+    <div className="mb-2 shrink-0 rounded-lg p-3" style={{ backgroundColor: 'var(--bg-elevated)', border: '1px solid var(--border)' }}>
       <button onClick={() => { if (!aberta) setEstado('carregando'); setAberta(!aberta); }} className="w-full flex items-center justify-between gap-2 text-left" aria-expanded={aberta}>
         <span>
           <span className="block text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Conversa anterior</span>
           <span className="block text-xs" style={{ color: 'var(--text-secondary)' }}>
-            O que o lead falou com quem atendia antes. Sua resposta sai pelo seu número.
+            O que o lead falou com quem atendia antes, no outro número.
           </span>
         </span>
         <Chevron open={aberta} />
@@ -573,7 +597,9 @@ function ConversaAnterior({ clientId, clientName }: { clientId: string; clientNa
               {c.unavailable ? (
                 <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>O WhatsApp de {c.userName ?? 'quem atendia'} não respondeu agora.</p>
               ) : (
-                <div className="space-y-1 max-h-72 overflow-y-auto pr-1">
+                // Abre no fim: o que interessa primeiro é onde a conversa parou.
+                <div className="space-y-1 max-h-[45vh] overflow-y-auto overscroll-contain pr-1" ref={(el) => { if (el && !el.dataset.rolou) { el.dataset.rolou = '1'; el.scrollTop = el.scrollHeight; } }}>
+                  {c.hasMore && <p className="text-[11px] text-center" style={{ color: 'var(--text-secondary)' }}>Mostrando as {c.messages.length} mais recentes</p>}
                   {c.messages.map((m) => (
                     <div key={m.id} className={`flex ${m.fromMe ? 'justify-end' : 'justify-start'}`}>
                       <div
@@ -584,16 +610,16 @@ function ConversaAnterior({ clientId, clientName }: { clientId: string; clientNa
                           {m.fromMe ? (c.userName ?? 'Vendedor') : primeiro}
                         </span>
                         {m.deleted ? <WaApagada msg={m} clientName={clientName} /> : (
-                          <p className="text-xs whitespace-pre-wrap break-words" style={{ color: 'var(--text-primary)' }}>
-                            {m.text || (m.mediaType ? '[anexo]' : '')}
-                          </p>
+                          <>
+                            {m.mediaType && <WaMediaBubble clientId={clientId} msg={m} from={c.userId ?? undefined} />}
+                            {m.text && <p className="text-xs whitespace-pre-wrap break-words" style={{ color: 'var(--text-primary)' }}>{m.text}</p>}
+                          </>
                         )}
                         <WaEditada msg={m} />
                         <span className="block text-right text-[10px]" style={{ color: 'var(--text-muted)' }}>{fmtTs(m.timestamp)}</span>
                       </div>
                     </div>
                   ))}
-                  {c.hasMore && <p className="text-[11px] text-center" style={{ color: 'var(--text-muted)' }}>Mostrando as 50 últimas</p>}
                 </div>
               )}
             </div>
@@ -707,7 +733,13 @@ export default function CrmPage() {
   // Arrastou para "Venda ganha" um card SEM venda aberta: o modal pede o valor e cria a venda.
   const [winNewSaleClient, setWinNewSaleClient] = useState<{ id: string; name: string } | null>(null);
   const [celebrateWin, setCelebrateWin] = useState(0);
-  const [showStagesEditor, setShowStagesEditor] = useState(false);
+  // Editor: o funil da aba aberta ('atual') ou um funil novo.
+  const [stagesEditor, setStagesEditor] = useState<'atual' | 'novo' | null>(null);
+  // Aba do quadro: '' = funil principal, senão o id do funil extra.
+  const [funilId, setFunilId] = useState('');
+  // "Funis da equipe": id do vendedor visto ('' = ninguém escolhido ainda; null = aba fechada).
+  const [equipe, setEquipe] = useState<string | null>(null);
+  const equipeRef = useRef('');
   const [showLostReasonsEditor, setShowLostReasonsEditor] = useState(false);
   const [showDiscardReasonsEditor, setShowDiscardReasonsEditor] = useState(false);
   const [showClientTypesEditor, setShowClientTypesEditor] = useState(false);
@@ -749,6 +781,8 @@ export default function CrmPage() {
       if (!st.success || seq !== reqSeqRef.current) return;
       setStatus(st.data);
       if (!st.data.enabled) { setLoading(false); return; }
+      // De quem são os cards: vendedor aberto em "Funis da equipe" > filtro > só os meus > todos.
+      const deQuem = equipeRef.current || filterResponsibleRef.current || (st.data.onlyMine ? '_mine' : '');
 
       const [sum, cl, tk, un, fechados] = await Promise.all([
         apiService.getCrmSummary(),
@@ -758,7 +792,7 @@ export default function CrmPage() {
           // Filtro no servidor: os não respondidos podem estar fora dos 100
           // cards mais recentes, e o filtro client-side não os enxergava.
           ...(filterUnreadRef.current ? { unread: true } : {}),
-          ...(filterResponsibleRef.current ? { responsibleId: filterResponsibleRef.current } : {}),
+          ...(deQuem ? { responsibleId: deQuem } : {}),
           ...periodRef.current,
           // Cada coluna traz os seus mais recentes: com só os 100 da org inteira,
           // etapa de leads antigos ficava vazia ("0 de 20").
@@ -769,9 +803,7 @@ export default function CrmPage() {
         }),
         apiService.getCrmTasks('open'),
         apiService.getCrmUnreadCount(),
-        apiService.getCrmClosedThisMonth(
-          filterResponsibleRef.current ? { responsibleId: filterResponsibleRef.current } : undefined,
-        ),
+        apiService.getCrmClosedThisMonth(deQuem ? { responsibleId: deQuem } : undefined),
       ]);
       if (seq !== reqSeqRef.current) return; // resposta velha — chegou outra depois
       if (movingRef.current > 0 && !opts?.force) return; // drag em andamento — preserva o otimista
@@ -912,8 +944,8 @@ export default function CrmPage() {
     try { localStorage.setItem(SOUND_PREF_KEY, next ? 'on' : 'off'); } catch { /* vale só nesta aba */ }
     if (next) playDing(); // confirma que o som funciona (e o clique destrava o áudio)
   };
-  const soundRef = useRef({ on: true, isAdmin, userId: user?.id });
-  soundRef.current = { on: soundOn, isAdmin, userId: user?.id };
+  const soundRef = useRef({ on: true, isAdmin, onlyMine: false, userId: user?.id });
+  soundRef.current = { on: soundOn, isAdmin, onlyMine: status?.onlyMine ?? false, userId: user?.id };
   const lastDingRef = useRef(0);
 
   useEffect(() => {
@@ -929,7 +961,7 @@ export default function CrmPage() {
         const clientId = ev.clientId;
         const snd = soundRef.current;
         // Rajada (várias mensagens seguidas) toca uma vez só
-        if (ev.inbound && snd.on && (snd.isAdmin || (!!snd.userId && ev.responsibleId === snd.userId))
+        if (ev.inbound && snd.on && ((snd.isAdmin && (!snd.onlyMine || !ev.responsibleId)) || (!!snd.userId && ev.responsibleId === snd.userId))
           && Date.now() - lastDingRef.current > 2000) {
           lastDingRef.current = Date.now();
           playDing();
@@ -1183,6 +1215,36 @@ export default function CrmPage() {
     }
   };
 
+  // Funis em que o card deste responsável pode andar (mesma regra do backend, stageFits):
+  // o principal dele (sem um próprio, o da empresa) e os extras da empresa e os dele.
+  const funisDe = (responsibleId: string | null | undefined): { id: string; name: string; stages: CrmStage[] }[] => !status ? [] : [
+    { id: '', name: 'Funil principal', stages: status.sellerFunnels.find((f) => f.userId === responsibleId)?.stages ?? status.stages },
+    ...status.funnels.filter((f) => !f.ownerId || f.ownerId === responsibleId),
+  ];
+  const etapasDoCard = (c: Pick<CrmClientSummary, 'responsibleId' | 'stageId'>) => {
+    const funis = funisDe(c.responsibleId);
+    return (funis.find((f) => f.stages.some((s) => s.id === c.stageId)) ?? funis[0])?.stages ?? [];
+  };
+
+  // Trocar de quem são os cards zera a base do aviso de "cliente novo": senão todo card
+  // da outra visão pareceria recém-chegado.
+  const trocarVisao = (vendedor: string | null) => {
+    setEquipe(vendedor);
+    equipeRef.current = vendedor ?? '';
+    setFunilId('');
+    knownIdsRef.current = null;
+    if (vendedor === null || vendedor) void loadAll(searchRef.current.trim() || undefined, { force: true });
+  };
+  const alternarSoMeus = async () => {
+    try {
+      await apiService.setCrmOnlyMine(!status?.onlyMine);
+      setFilterResponsible('');
+      filterResponsibleRef.current = '';
+      knownIdsRef.current = null;
+      await loadAll(searchRef.current.trim() || undefined, { force: true });
+    } catch (err) { showToast('error', apiErrorMsg(err, 'Não foi possível mudar a visão.')); }
+  };
+
   const handleDropOnClientStage = async (stageId: string, clientId: string, fromStageId: string | null) => {
     setDraggingClientId(null);
     setDropStageId(null);
@@ -1190,7 +1252,7 @@ export default function CrmPage() {
 
     // Trava: entrar numa etapa com marco exige venda aberta com valor > 0.
     // Barra aqui para o card não "pular e voltar"; o backend valida de novo.
-    const target = status?.stages.find((st) => st.id === stageId);
+    const target = etapas.find((st) => st.id === stageId);
     const client = clients.find((c) => c.id === clientId);
     if (target && client && stageLocksValue(target) && !hasValuedOpenSale(client)) {
       showToast('error', `"${target.name}" exige uma venda aberta com valor. Abra o card e crie a venda primeiro.`);
@@ -1268,7 +1330,8 @@ export default function CrmPage() {
   // Recorrente: "Aceitar" devolve o card fechado pro funil no Novo Lead, SEM
   // exigir venda/valor (igual aceitar um contato novo). A recompra vem depois.
   const handleReopen = async (clientId: string) => {
-    const first = status?.stages[0];
+    const alvo = clients.find((c) => c.id === clientId) ?? (detail?.id === clientId ? detail : null);
+    const first = funisDe(alvo?.responsibleId)[0]?.stages[0];
     if (!first) return;
     setTriaging((prev) => new Set(prev).add(clientId));
     try {
@@ -1422,9 +1485,45 @@ export default function CrmPage() {
 
   // ─── CRM ativo: board ────────────────────────────────────────────────
 
+  // Funil desenhado no quadro. Sem vendedor em foco, o principal é o de quem está olhando.
+  const emFoco = equipe !== null ? equipe : (filterResponsible !== '_none' && filterResponsible) || (isAdmin ? null : user?.id);
+  const funisDoQuadro = funisDe(emFoco);
+  const funilAtual = funisDoQuadro.find((f) => f.id === funilId) ?? funisDoQuadro[0]!;
+  const etapas = funilAtual.stages;
+  const noPrincipal = funilAtual.id === '';
+  const meuIdSelo = isAdmin && equipe === null ? user?.id ?? null : null;
+  const colegas = orgUsers.filter((u) => u.id !== user?.id && u.status === 'ACTIVE' && ['ADMIN', 'SUPER_ADMIN', 'USER'].includes(u.role));
+  const podeEditarFunil = equipe === null && (isAdmin || (user?.role === 'USER' && status.sellerFunnelsEnabled));
+  // O extra da empresa só o admin edita; o vendedor edita os dele.
+  const extraAtual = status.funnels.find((f) => f.id === funilAtual.id);
+  const editaAtual = podeEditarFunil && (noPrincipal || (isAdmin ? !extraAtual?.ownerId : extraAtual?.ownerId === user?.id));
+  // Lead em funil próprio de vendedor não tem coluna aqui: sem o aviso, sumiria sem explicação.
+  const emFunisProprios = isAdmin && equipe === null && noPrincipal && !filterResponsible && !status.onlyMine
+    ? [...new Map([
+        ...status.sellerFunnels.map((f) => [f.userId, f.name] as [string, string]),
+        ...status.funnels.filter((f) => f.ownerId).map((f) => [f.ownerId!, f.ownerName ?? 'Vendedor'] as [string, string]),
+      ])].map(([id, nome]) => ({
+        id, nome,
+        leads: [...status.sellerFunnels.filter((f) => f.userId === id), ...status.funnels.filter((f) => f.ownerId === id)]
+          .flatMap((f) => f.stages).reduce((n, s) => n + (byStage?.[s.id] ?? 0), 0),
+      })).filter((x) => x.leads > 0)
+    : [];
+  const abrirEquipe = async () => {
+    let lista = orgUsers;
+    if (lista.length === 0) {
+      try {
+        const res = await apiService.getUsers();
+        if (res.success) { lista = res.users; setOrgUsers(res.users); }
+      } catch (err) { showToast('error', apiErrorMsg(err, 'Não foi possível carregar a equipe.')); return; }
+    }
+    const primeiro = lista.find((u) => u.id !== user?.id && u.status === 'ACTIVE' && u.role === 'USER');
+    trocarVisao(primeiro?.id ?? '');
+  };
+
   // Filtros client-side sobre a lista carregada
   const passaFiltros = (c: CrmClientSummary) =>
     (!filterUnread || hasUnread(c)) &&
+    (equipe === null || c.responsibleId === equipe) &&
     (!filterResponsible || c.responsibleId === filterResponsible ||
       (filterResponsible === '_none' && !c.responsibleId)) &&
     (!filterTag || c.tags.includes(filterTag)) &&
@@ -1463,14 +1562,16 @@ export default function CrmPage() {
   // no funil. Rejeitado sai do board (o card e a conversa continuam existindo).
   // Card na fila aparece só em "Disponíveis" (o dono também o vê ali, com "Pegar de volta").
   const poolIds = new Set(pool.map((p) => p.id));
-  const pendingClients = filtered.filter((c) => c.triageStatus === 'PENDING' && !poolIds.has(c.id));
+  // As colunas de entrada (fila, novos, recorrente) são do funil principal.
+  const pendingClients = !noPrincipal ? [] : filtered.filter((c) => c.triageStatus === 'PENDING' && !poolIds.has(c.id));
+  const poolVisivel = noPrincipal && equipe === null ? pool : [];
 
   // "Recorrente": cliente já RESOLVIDO (comprou/fechou) que voltou a falar no
   // WhatsApp DEPOIS do fechamento (mensagem não lida após a última venda fechada).
   // Coluna temporária, como "Novos contatos" — some ao reabrir (recompra) ou ao ler.
   const lastClosedAt = (c: CrmClientSummary): string | null =>
     c.sales.filter((s) => s.status !== 'OPEN' && s.closedAt).map((s) => s.closedAt as string).sort().at(-1) ?? null;
-  const returningClients = filtered.filter((c) => {
+  const returningClients = !noPrincipal ? [] : filtered.filter((c) => {
     // Só quem JÁ COMPROU (tem venda ganha → ltv > 0), está FORA do funil (fechou,
     // stageId null) e voltou a falar após o fechamento (não lida depois da última venda).
     if (c.triageStatus !== 'ACCEPTED' || c.stageId || c.ltv <= 0 || !hasUnread(c)) return false;
@@ -1512,7 +1613,7 @@ export default function CrmPage() {
 
   // Marco "daqui pra frente exige valor" — o menor order marcado no funil.
   // Espelha stageValueThreshold() do backend; aqui é só para avisar antes.
-  const markedOrders = (status?.stages ?? []).filter((s) => s.requiresValue).map((s) => s.order);
+  const markedOrders = etapas.filter((s) => s.requiresValue).map((s) => s.order);
   const valueThreshold = markedOrders.length > 0 ? Math.min(...markedOrders) : null;
   const stageLocksValue = (stage: { order: number }) =>
     valueThreshold !== null && stage.order >= valueThreshold;
@@ -1524,14 +1625,14 @@ export default function CrmPage() {
     return (b.lastInboundAt ?? b.updatedAt).localeCompare(a.lastInboundAt ?? a.updatedAt);
   });
   const phoneStageOf = (c: CrmClientSummary) => {
-    const st = status.stages.find((x) => x.id === c.stageId);
+    const st = etapasDoCard(c).find((x) => x.id === c.stageId);
     return st ? { name: st.name, color: stageColor(st) } : null;
   };
   const phoneStageTabs = [
-    ...(pool.length > 0 ? [{ id: '_fila', name: 'Disponíveis', count: pool.length, color: 'var(--badge-warn-text)' }] : []),
+    ...(poolVisivel.length > 0 ? [{ id: '_fila', name: 'Disponíveis', count: poolVisivel.length, color: 'var(--badge-warn-text)' }] : []),
     ...(pendingClients.length > 0 ? [{ id: '_novos', name: 'Novos contatos', count: pendingClients.length, color: 'var(--accent)' }] : []),
     ...(returningClients.length > 0 ? [{ id: '_recorrente', name: 'Recorrente', count: returningClients.length, color: 'var(--badge-warn-text)' }] : []),
-    ...status.stages.map((st) => ({ id: st.id, name: st.name, count: (clientsByStage.get(st.id) ?? []).length, color: stageColor(st) })),
+    ...etapas.map((st) => ({ id: st.id, name: st.name, count: (clientsByStage.get(st.id) ?? []).length, color: stageColor(st) })),
     { id: '_ganha', name: 'Venda ganha', count: wonColumn.length, color: 'var(--badge-success-text)' },
     { id: '_perdida', name: 'Venda perdida', count: lostColumn.length, color: 'var(--badge-error-text)' },
   ];
@@ -1542,6 +1643,55 @@ export default function CrmPage() {
     : phoneStageAtiva?.id === '_perdida' ? lostColumn
     : (clientsByStage.get(phoneStageAtiva?.id ?? '') ?? []);
   const tasksDue = tasks.filter((t) => taskTone(t.dueAt) !== 'future').length;
+
+  const chaveSoMeus = equipe === null && VE_SO_OS_SEUS_ROLES.includes(user?.role ?? '') && (
+    <label className="flex items-center gap-2 text-sm cursor-pointer sm:ml-auto" style={{ color: 'var(--text-primary)' }} title="Mostra os seus leads e os que ainda não têm responsável">
+      Só os meus leads
+      <button type="button" role="switch" aria-checked={status.onlyMine} aria-label="Só os meus leads" className="ui-switch" onClick={() => void alternarSoMeus()} />
+    </label>
+  );
+
+  // Abas do quadro: funis, "Funis da equipe" e a chave "Só os meus leads".
+  const barraFunis = (isAdmin || podeEditarFunil || funisDoQuadro.length > 1) && (
+    <div className="mb-4 space-y-3">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <div className="ui-seg" role="group" aria-label="Funil">
+          {(equipe === null ? funisDoQuadro : funisDe(isAdmin ? null : user?.id)).map((f) => (
+            <button key={f.id} aria-pressed={equipe === null && funilAtual.id === f.id} onClick={() => { if (equipe !== null) trocarVisao(null); setFunilId(f.id); }}>
+              {f.name}
+            </button>
+          ))}
+          {isAdmin && (
+            <button aria-pressed={equipe !== null} onClick={() => { if (equipe === null) void abrirEquipe(); }}>Funis da equipe</button>
+          )}
+        </div>
+        {editaAtual && <button className="ui-btn ui-btn-secondary ui-btn-sm" onClick={() => setStagesEditor('atual')}>Editar funil</button>}
+        {podeEditarFunil && <button className="ui-btn ui-btn-secondary ui-btn-sm" onClick={() => setStagesEditor('novo')}>+ Novo funil</button>}
+        {chaveSoMeus}
+      </div>
+      {equipe !== null && (
+        <div className="flex flex-wrap items-center gap-2">
+          {colegas.length === 0 && <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>Só você usa o CRM nesta empresa por enquanto.</p>}
+          {colegas.map((u) => (
+            <button key={u.id} className="ui-filtro" data-ativo={equipe === u.id} aria-pressed={equipe === u.id} onClick={() => trocarVisao(u.id)}>{u.name}</button>
+          ))}
+          {equipe && funisDoQuadro.length > 1 && (
+            <Dropdown variant="pill" label="Funil" value={funilAtual.id} onChange={setFunilId} options={funisDoQuadro.map((f) => ({ value: f.id, label: f.name }))} />
+          )}
+        </div>
+      )}
+      {emFunisProprios.length > 0 && (
+        <p className="text-sm flex flex-wrap items-center gap-2" style={{ color: 'var(--text-secondary)' }}>
+          Leads em funis próprios, fora deste quadro:
+          {emFunisProprios.map((x) => (
+            <button key={x.id} className="ui-filtro" onClick={() => { void loadUsersOnce(); trocarVisao(x.id); }}>
+              {x.nome} <strong style={{ color: 'var(--text-primary)' }}>{x.leads}</strong>
+            </button>
+          ))}
+        </p>
+      )}
+    </div>
+  );
 
   return (
     <div className={isPhone ? 'pb-24' : ''}>
@@ -1556,7 +1706,7 @@ export default function CrmPage() {
                 { label: 'Relatório', onClick: () => setShowReport(true) },
                 { label: soundOn ? 'Silenciar som de mensagem' : 'Ligar som de mensagem', onClick: toggleSound },
                 ...(isAdmin ? [
-                  { label: 'Editar funil', onClick: () => setShowStagesEditor(true) },
+                  { label: 'Editar funil', onClick: () => { if (equipe !== null) trocarVisao(null); setFunilId(''); setStagesEditor('atual'); } },
                   { label: 'Tags', onClick: () => setShowTagsEditor(true) },
                   { label: 'Origens (dentro de "Outro")', onClick: () => setShowCustomOriginsEditor(true) },
                   { label: 'Motivos de perda (venda)', onClick: () => setShowLostReasonsEditor(true) },
@@ -1630,7 +1780,7 @@ export default function CrmPage() {
           <ActionsMenu
             label="⚙ Configurar"
             items={[
-              { label: 'Editar funil', onClick: () => setShowStagesEditor(true) },
+              { label: 'Editar funil', onClick: () => { if (equipe !== null) trocarVisao(null); setFunilId(''); setStagesEditor('atual'); } },
               { label: 'Motivos de perda (venda)', onClick: () => setShowLostReasonsEditor(true) },
               { label: 'Motivos de descarte (lead)', onClick: () => setShowDiscardReasonsEditor(true) },
               { label: 'Tipos de cliente', onClick: () => setShowClientTypesEditor(true) },
@@ -1689,7 +1839,7 @@ export default function CrmPage() {
             <a href="/dashboard/crm/contatos" style={{ color: 'var(--accent)' }}>ver todos em Contatos</a>
           </span>
         )}
-        {isAdmin && (
+        {isAdmin && equipe === null && !status.onlyMine && (
           <Dropdown
             variant="pill"
             label="Responsável"
@@ -1816,12 +1966,15 @@ export default function CrmPage() {
       {isPhone && (
         <>
           <AvisosNoCelular variant="banner" />
+          {/* Em Conversas as abas de funil não mudam nada: fica só a chave. */}
+          {phoneView === 'conversas' && equipe === null && chaveSoMeus && <div className="mb-2">{chaveSoMeus}</div>}
+          {(phoneView === 'funil' || (phoneView === 'conversas' && equipe !== null)) && barraFunis}
           {phoneView === 'conversas' && (
             <section aria-label="Conversas">
               {phoneConversas.length === 0 ? (
                 <p className="py-12 text-center text-sm" style={{ color: 'var(--text-secondary)' }}>Nenhuma conversa por aqui.</p>
               ) : phoneConversas.map((c) => (
-                <PhoneClientRow key={c.id} client={c} stage={phoneStageOf(c)} valor={openValue(c)} onOpen={() => openClient(c.id)} />
+                <PhoneClientRow key={c.id} client={c} meuId={meuIdSelo} stage={phoneStageOf(c)} valor={openValue(c)} onOpen={() => openClient(c.id)} />
               ))}
               {totalClients > clients.length && (
                 <p className="pt-4 text-center text-xs" style={{ color: 'var(--text-secondary)' }}>
@@ -1852,7 +2005,7 @@ export default function CrmPage() {
               </div>
               {phoneStageAtiva?.id === '_fila' ? (
                 <div className="space-y-2">
-                  {pool.map((p) => (
+                  {poolVisivel.map((p) => (
                     <PoolCard
                       key={p.id} item={p} meuId={user?.id}
                       podeAbrir={isAdmin || p.responsibleId === user?.id}
@@ -1864,7 +2017,7 @@ export default function CrmPage() {
               ) : phoneFunilLista.length === 0 ? (
                 <p className="py-12 text-center text-sm" style={{ color: 'var(--text-secondary)' }}>Nenhum card nesta etapa.</p>
               ) : phoneFunilLista.map((c) => (
-                <PhoneClientRow key={c.id} client={c} stage={phoneStageOf(c)} valor={openValue(c)} onOpen={() => openClient(c.id)}>
+                <PhoneClientRow key={c.id} client={c} meuId={meuIdSelo} stage={phoneStageOf(c)} valor={openValue(c)} onOpen={() => openClient(c.id)}>
                   {phoneStageAtiva?.id === '_novos' && (
                     <>
                       <button onClick={() => void handleAccept(c.id)} disabled={triaging.has(c.id)} className="ui-btn ui-btn-tint ui-btn-sm flex-1">Aceitar</button>
@@ -1900,6 +2053,8 @@ export default function CrmPage() {
         onOpenClient={openClient}
       />
 
+      {barraFunis}
+
       {/* Kanban do funil */}
       <div className="relative">
       <div
@@ -1911,20 +2066,20 @@ export default function CrmPage() {
       >
         {/* Fila da equipe — lead liberado pela automação (prazo ou horário). O primeiro
             que pegar fica com ele; só aparece quando há alguém esperando. */}
-        {pool.length > 0 && (
+        {poolVisivel.length > 0 && (
           <div className="ui-card w-64 shrink-0 !p-3.5">
             <div className="flex items-baseline justify-between mb-1">
               <span className="text-sm font-bold flex items-center gap-1.5" style={{ color: 'var(--text-primary)' }}>
                 <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: 'var(--badge-warn-text)' }} aria-hidden />
                 Disponíveis
               </span>
-              <span className="text-xs tabular-nums" style={{ fontFamily: 'var(--font-mono-cx), monospace', color: 'var(--text-muted)' }}>{pool.length}</span>
+              <span className="text-xs tabular-nums" style={{ fontFamily: 'var(--font-mono-cx), monospace', color: 'var(--text-muted)' }}>{poolVisivel.length}</span>
             </div>
             <div className="text-xs mb-3" style={{ color: 'var(--text-muted)' }}>
               Quem pegar primeiro fica com o lead
             </div>
             <div className="space-y-2">
-              {pool.map((p) => (
+              {poolVisivel.map((p) => (
                 <PoolCard
                   key={p.id} item={p} meuId={user?.id}
                   podeAbrir={isAdmin || p.responsibleId === user?.id}
@@ -1966,6 +2121,7 @@ export default function CrmPage() {
                     <div className="text-xs mb-2" style={{ color: 'var(--text-muted)' }}>
                       <ContactLine phone={client.phone} igUsername={client.igUsername} />
                     </div>
+                    <div className="flex flex-wrap gap-1.5 mb-2 empty:hidden"><SelosDeDono client={client} meuId={meuIdSelo} /></div>
                     <DiscardBadge client={client} />
                   </button>
                   <div className="flex gap-1.5">
@@ -2024,6 +2180,7 @@ export default function CrmPage() {
                       <span className="truncate"><ContactLine phone={client.phone} igUsername={client.igUsername} /></span>
                       <span className="whitespace-nowrap" title="Total já comprado (LTV)">{fmtMoney(client.ltv)}</span>
                     </div>
+                    <div className="flex flex-wrap gap-1.5 mb-2 empty:hidden"><SelosDeDono client={client} meuId={meuIdSelo} /></div>
                   </button>
                   <div className="flex gap-1.5">
                     <button
@@ -2049,7 +2206,7 @@ export default function CrmPage() {
           </div>
         )}
 
-        {status.stages.map((stage) => {
+        {etapas.map((stage) => {
           const items = clientsByStage.get(stage.id) ?? [];
           const total = items.reduce((acc, c) => acc + openValue(c), 0);
           const isDropTarget = dropStageId === stage.id && draggingClientId !== null;
@@ -2155,7 +2312,7 @@ export default function CrmPage() {
                       <OriginPill origin={client.origin} customOrigin={client.customOrigin} />
                       <FollowUpChip iso={client.nextFollowUpAt} />
                       <DiscardBadge client={client} />
-                      {client.handoffFromName && <HandoffBadge nome={client.handoffFromName} />}
+                      <SelosDeDono client={client} meuId={meuIdSelo} />
                       {client.tags.slice(0, 2).map((tag) => {
                         const tc = tagColor(tag);
                         return (
@@ -2355,7 +2512,8 @@ export default function CrmPage() {
         <ClientDrawer
           detail={detail}
           loading={detailLoading}
-          stages={status.stages}
+          stages={detail ? etapasDoCard(detail) : status.stages}
+          outrosFunis={detail ? funisDe(detail.responsibleId).filter((f) => f.stages !== etapasDoCard(detail)) : []}
           clientTypes={clientTypes}
           crmTags={crmTags}
           customOrigins={customOrigins}
@@ -2486,9 +2644,14 @@ export default function CrmPage() {
         <NewClientModal
           customOrigins={customOrigins.map((o) => o.label)}
           onClose={() => setShowNewClient(false)}
-          onSaved={async (created, msg) => {
+          onSaved={async (created, msg, clientId) => {
             setShowNewClient(false);
             showToast(created ? 'success' : 'error', msg);
+            // Criado com um funil extra aberto (Prospecção): já entra na 1ª etapa dele.
+            if (created && equipe === null && !noPrincipal && etapas[0]) {
+              try { await apiService.moveCrmClientStage(clientId, etapas[0].id); }
+              catch (err) { showToast('error', apiErrorMsg(err, 'Cliente criado, mas não entrou neste funil.')); }
+            }
             await loadAll(search.trim() || undefined);
           }}
         />
@@ -2497,7 +2660,7 @@ export default function CrmPage() {
       {saleModalClient && (
         <NewSaleModal
           client={saleModalClient}
-          stages={status.stages}
+          stages={etapasDoCard({ stageId: saleModalClient.stageId, responsibleId: clients.find((c) => c.id === saleModalClient.id)?.responsibleId ?? detail?.responsibleId ?? null })}
           onClose={() => setSaleModalClient(null)}
           onSaved={async () => {
             setSaleModalClient(null);
@@ -2584,12 +2747,20 @@ export default function CrmPage() {
         />
       )}
 
-      {showStagesEditor && (
+      {stagesEditor && (
         <StagesEditorModal
-          stages={status.stages}
-          onClose={() => setShowStagesEditor(false)}
-          onSaved={async (msg) => {
-            setShowStagesEditor(false);
+          key={`${stagesEditor}-${funilAtual.id}`}
+          // Principal = status.stages (o que o PUT grava), nunca o do vendedor em foco no filtro.
+          stages={stagesEditor === 'novo' ? FUNIL_NOVO : extraAtual?.stages ?? status.stages}
+          tipo={stagesEditor === 'novo' ? 'novo' : noPrincipal ? 'principal' : 'extra'}
+          funil={stagesEditor === 'atual' ? extraAtual ?? null : null}
+          vendedor={!isAdmin}
+          temProprio={status.ownFunnel}
+          liberado={status.sellerFunnelsEnabled}
+          onClose={() => setStagesEditor(null)}
+          onSaved={async (msg, abrir) => {
+            setStagesEditor(null);
+            if (abrir !== undefined) setFunilId(abrir);
             showToast('success', msg);
             await loadAll(search.trim() || undefined);
           }}
@@ -3956,6 +4127,7 @@ function ClientDrawer(props: {
   detail: CrmClientDetail | null;
   loading: boolean;
   stages: CrmStage[];
+  outrosFunis: { id: string; name: string; stages: CrmStage[] }[];
   clientTypes: CrmClientTypeOption[];
   crmTags: CrmTagOption[];
   customOrigins: CrmCustomOriginOption[];
@@ -3994,6 +4166,13 @@ function ClientDrawer(props: {
   onDeleteNote: (eventId: string) => Promise<void>;
 }) {
   const { detail, loading, stages, isAdmin, orgUsers, tasks } = props;
+  // Etapas do funil em que o card está + as dos outros funis (é por aqui que ele troca de funil).
+  const opcoesEtapa = [
+    ...stages.map((st) => ({ value: st.id, label: st.name })),
+    ...props.outrosFunis.flatMap((f) => f.stages.map((st) => ({ value: st.id, label: `${f.name} · ${st.name}` }))),
+  ];
+  const temAnterior = !!detail && (!!detail.previousResponsibleId
+    || detail.events.some((e) => e.type === 'POOL_CLAIMED' || (e.type === 'RESPONSIBLE_CHANGED' && !!e.payload['from'])));
   const isDesktop = useIsDesktop();
   // Celular: o card abre na CONVERSA (é o que o vendedor faz o dia todo); o resto do card
   // fica na aba Detalhes. No computador a conversa já é a coluna da direita.
@@ -4347,14 +4526,9 @@ function ClientDrawer(props: {
                   className="flex-1 min-w-0"
                   value={detail.stageId}
                   onChange={(v) => v && props.onChangeClientStage(v)}
-                  options={stages.map((st) => ({ value: st.id, label: st.name }))}
+                  options={opcoesEtapa}
                 />
               </div>
-            )}
-
-            {/* Lead pego da fila da equipe: a conversa ficou no WhatsApp de quem atendia antes. */}
-            {(!mobileConv) && detail.events.some((e) => e.type === 'POOL_CLAIMED') && (
-              <ConversaAnterior clientId={detail.id} clientName={detail.name} />
             )}
 
             {/* Triagem — mesmo Aceitar/Rejeitar da coluna "Novos contatos", agora dentro
@@ -4545,7 +4719,7 @@ function ClientDrawer(props: {
                     onChange={(v) => v && props.onChangeClientStage(v)}
                     options={[
                       ...(!detail.stageId ? [{ value: '', label: 'Sem etapa' }] : []),
-                      ...stages.map((st) => ({ value: st.id, label: st.name })),
+                      ...opcoesEtapa,
                     ]}
                   />
                 </div>
@@ -4989,6 +5163,7 @@ function ClientDrawer(props: {
                     key={detail.id}
                     clientId={detail.id}
                     clientName={detail.name}
+                    temAnterior={temAnterior}
                     canEdit={isAdmin}
                     canSend={detail.responsibleId !== null && (detail.responsibleId === props.currentUserId || props.canSendOnBehalf)}
                     sendingOnBehalf={detail.responsibleId !== null && detail.responsibleId !== props.currentUserId}
@@ -5034,6 +5209,7 @@ function ClientDrawer(props: {
                 key={detail.id}
                 clientId={detail.id}
                 clientName={detail.name}
+                temAnterior={temAnterior}
                 canEdit={isAdmin}
                 canSend={detail.responsibleId !== null && (detail.responsibleId === props.currentUserId || props.canSendOnBehalf)}
                 sendingOnBehalf={detail.responsibleId !== null && detail.responsibleId !== props.currentUserId}
@@ -5585,7 +5761,7 @@ function WaImageLightbox({ src, raw, fileName, onClose }: {
   );
 }
 
-function WaMediaBubble({ clientId, msg }: { clientId: string; msg: CrmWaMessage }) {
+function WaMediaBubble({ clientId, msg, from }: { clientId: string; msg: CrmWaMessage; from?: string | undefined }) {
   const [src, setSrc] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(false);
@@ -5599,7 +5775,7 @@ function WaMediaBubble({ clientId, msg }: { clientId: string; msg: CrmWaMessage 
     setLoading(true);
     setError(false);
     try {
-      const res = await apiService.getCrmWaMedia(clientId, msg.id);
+      const res = await apiService.getCrmWaMedia(clientId, msg.id, from);
       if (mediaType === 'document') {
         // Documento não tem preview — baixa via Blob (nome/extensão confiáveis)
         baixarBlob(
@@ -5615,7 +5791,7 @@ function WaMediaBubble({ clientId, msg }: { clientId: string; msg: CrmWaMessage 
     } finally {
       setLoading(false);
     }
-  }, [clientId, msg.id, msg.fileName, mediaType]);
+  }, [clientId, msg.id, msg.fileName, mediaType, from]);
 
   // Mídia leve (figurinha/imagem/áudio — o WhatsApp comprime) carrega sozinha;
   // vídeo fica por clique (pesado) e documento também (senão baixaria sozinho)
@@ -5976,9 +6152,11 @@ function IgConversation({ clientId, clientName, igUsername, refreshSignal = 0, v
 const WA_PAGINA = 50;
 const WA_LIMITE_MAX = 1000;
 
-function WaConversation({ clientId, clientName, canEdit, canSend, sendingOnBehalf = false, responsibleName, onAssumir, initialDraft = '', refreshSignal = 0, variant = 'inline' }: {
+function WaConversation({ clientId, clientName, canEdit, canSend, sendingOnBehalf = false, responsibleName, onAssumir, initialDraft = '', refreshSignal = 0, variant = 'inline', temAnterior = false }: {
   clientId: string;
   clientName: string;
+  /** O lead já foi de outro responsável: mostra a conversa que ficou no número dele. */
+  temAnterior?: boolean;
   canEdit: boolean;
   canSend: boolean;      // responsável do card, ou admin em nome dele (17/09)
   sendingOnBehalf?: boolean; // envio sai pelo número do responsável, não do usuário logado
@@ -6283,6 +6461,9 @@ function WaConversation({ clientId, clientName, canEdit, canSend, sendingOnBehal
         <div className={isPanel ? 'mt-2 flex-1 min-h-0 flex flex-col' : 'mt-2'}>
           {loading && messages.length === 0 && (
             <p className="text-xs py-3 text-center" style={{ color: 'var(--text-muted)' }}>Buscando conversa...</p>
+          )}
+          {temAnterior && available !== null && (
+            <ConversaAnterior clientId={clientId} clientName={clientName} iniciaAberta={messages.length === 0} />
           )}
           {offline && available && (
             <p
@@ -7025,7 +7206,7 @@ const label = { color: 'var(--text-muted)' } as const;
 function NewClientModal({ customOrigins, onClose, onSaved }: {
   customOrigins: string[];
   onClose: () => void;
-  onSaved: (created: boolean, msg: string) => void;
+  onSaved: (created: boolean, msg: string, clientId: string) => void;
 }) {
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
@@ -7045,7 +7226,7 @@ function NewClientModal({ customOrigins, onClose, onSaved }: {
         ...(o.customOrigin ? { customOrigin: o.customOrigin } : {}),
         ...(notes.trim() ? { notes: notes.trim() } : {}),
       });
-      onSaved(res.data.created, res.message);
+      onSaved(res.data.created, res.message, res.data.client.id);
     } catch (err) {
       setError(apiErrorMsg(err, 'Erro ao criar cliente.'));
       setSaving(false);
@@ -8025,14 +8206,25 @@ function TagsEditorModal({ onClose, onSaved, onError }: {
   );
 }
 
-function StagesEditorModal({ stages, onClose, onSaved, onError }: {
-  stages: CrmStage[];
+// Ponto de partida do funil novo; tudo editável antes de salvar.
+const FUNIL_NOVO: CrmStageDraft[] = [{ name: 'A contatar' }, { name: 'Contatado' }, { name: 'Interessado' }];
+
+function StagesEditorModal({ stages, tipo, funil, vendedor, temProprio, liberado, onClose, onSaved, onError }: {
+  stages: CrmStageDraft[];
+  tipo: 'principal' | 'extra' | 'novo';
+  funil: CrmFunnel | null;
+  vendedor: boolean;      // vendedor edita o dele; admin e gestor, o da empresa
+  temProprio: boolean;
+  liberado: boolean;
   onClose: () => void;
-  onSaved: (msg: string) => void;
+  /** `abrir` = aba que o quadro deve mostrar depois ('' = principal). */
+  onSaved: (msg: string, abrir?: string) => void;
   onError: (msg: string) => void;
 }) {
-  const [draft, setDraft] = useState<{ id?: string; name: string; requiresValue?: boolean; color?: string | null }[]>(
-    stages.map((s) => ({ id: s.id, name: s.name, requiresValue: s.requiresValue, color: s.color }))
+  const [nome, setNome] = useState(funil?.name ?? '');
+  const [porVendedor, setPorVendedor] = useState(liberado);
+  const [draft, setDraft] = useState<CrmStageDraft[]>(
+    stages.map((s) => ({ ...(s.id ? { id: s.id } : {}), name: s.name, requiresValue: s.requiresValue ?? false, color: s.color ?? null }))
   );
   const [saving, setSaving] = useState(false);
 
@@ -8046,13 +8238,39 @@ function StagesEditorModal({ stages, onClose, onSaved, onError }: {
   const save = async () => {
     const valid = draft.filter((s) => s.name.trim());
     if (valid.length === 0) { onError('O funil precisa de ao menos 1 etapa.'); return; }
+    if (tipo !== 'principal' && !nome.trim()) { onError('Dê um nome ao funil.'); return; }
+    await executar(async () => {
+      if (tipo === 'novo') {
+        const res = await apiService.createCrmFunnel(nome.trim(), valid);
+        onSaved(res.message, res.data.id);
+      } else if (funil) {
+        onSaved((await apiService.updateCrmFunnel(funil.id, nome.trim(), valid)).message);
+      } else {
+        onSaved((await apiService.saveCrmStages(valid)).message);
+      }
+    });
+  };
+  const executar = async (acao: () => Promise<void>) => {
     setSaving(true);
-    try {
-      const res = await apiService.saveCrmStages(valid);
-      onSaved(res.message);
-    } catch (err) {
+    try { await acao(); } catch (err) {
       onError(apiErrorMsg(err, 'Erro ao salvar o funil.'));
       setSaving(false);
+    }
+  };
+  const excluir = () => {
+    if (!funil || !confirm(`Excluir o funil "${funil.name}"? Os cards dele voltam para o funil principal.`)) return;
+    void executar(async () => onSaved((await apiService.deleteCrmFunnel(funil.id)).message, ''));
+  };
+  const voltarAoDaEmpresa = () => {
+    if (!confirm('Voltar para o funil da empresa? As suas etapas são apagadas e os cards vão para a etapa de mesmo nome (ou a primeira).')) return;
+    void executar(async () => onSaved((await apiService.deleteMyCrmStages()).message, ''));
+  };
+  const alternarPorVendedor = async () => {
+    const novo = !porVendedor;
+    setPorVendedor(novo);
+    try { await apiService.setCrmSellerFunnels(novo); } catch (err) {
+      setPorVendedor(!novo);
+      onError(apiErrorMsg(err, 'Não foi possível mudar a permissão.'));
     }
   };
 
@@ -8067,10 +8285,26 @@ function StagesEditorModal({ stages, onClose, onSaved, onError }: {
   };
 
   return (
-    <ModalShell title="Editar funil" onClose={onClose}>
+    <ModalShell title={tipo === 'novo' ? 'Novo funil' : tipo === 'extra' ? 'Editar funil' : vendedor ? 'Meu funil' : 'Editar funil principal'} onClose={onClose}>
+      {tipo !== 'principal' && (
+        <label className="block mb-3 text-xs" style={{ color: 'var(--text-secondary)' }}>
+          Nome do funil
+          <input className="mt-1 w-full rounded-lg px-3 py-2 text-sm" style={input} value={nome} maxLength={40} placeholder="Ex.: Prospecção" onChange={(e) => setNome(e.target.value)} />
+        </label>
+      )}
+      {tipo === 'principal' && vendedor && (
+        <p className="text-xs mb-3" style={{ color: 'var(--text-secondary)' }}>
+          {temProprio
+            ? 'Este funil é só seu: mudar aqui não mexe no dos outros.'
+            : 'Hoje você usa o funil da empresa. Ao salvar, ele vira o seu, e os seus cards vão junto. Mudar aqui não mexe no dos outros.'}
+          {' '}Automação da empresa que move etapa deixa de mover os seus cards.
+        </p>
+      )}
       <p className="text-xs mb-3" style={{ color: 'var(--text-muted)' }}>
-        Etapas do meio do funil, na ordem. Ganho e perda não são etapas — são o desfecho de cada venda.
-        Remover uma etapa solta as vendas abertas dela (ficam &quot;sem etapa&quot;).
+        Etapas do meio do funil, na ordem. Ganho e perda não são etapas — são o desfecho de cada venda.{' '}
+        {tipo === 'principal' && !vendedor
+          ? <>Remover uma etapa solta as vendas abertas dela (ficam &quot;sem etapa&quot;).</>
+          : 'Remover uma etapa manda os cards dela para a primeira.'}
       </p>
       <p className="text-xs mb-3" style={{ color: 'var(--text-muted)' }}>
         🔒 marca a partir de onde o card <strong>precisa de uma venda aberta com valor</strong> — normalmente
@@ -8130,6 +8364,23 @@ function StagesEditorModal({ stages, onClose, onSaved, onError }: {
       >
         {saving ? 'Salvando...' : 'Salvar funil'}
       </button>
+      {tipo === 'extra' && (
+        <button onClick={excluir} disabled={saving} className="ui-btn ui-btn-danger w-full justify-center mt-2">Excluir funil</button>
+      )}
+      {tipo === 'principal' && vendedor && temProprio && (
+        <button onClick={voltarAoDaEmpresa} disabled={saving} className="ui-btn ui-btn-secondary w-full justify-center mt-2">Voltar para o funil da empresa</button>
+      )}
+      {tipo === 'principal' && !vendedor && (
+        <div className="mt-4 pt-4 flex items-start gap-3" style={{ borderTop: '1px solid var(--border)' }}>
+          <div className="flex-1">
+            <p className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Cada vendedor monta o próprio funil</p>
+            <p className="text-xs mt-0.5" style={{ color: 'var(--text-secondary)' }}>
+              Libera &quot;Editar funil&quot; e &quot;Novo funil&quot; para os vendedores. Desligar trava a edição; os funis já criados continuam valendo.
+            </p>
+          </div>
+          <button type="button" role="switch" aria-checked={porVendedor} aria-label="Cada vendedor monta o próprio funil" className="ui-switch" onClick={() => void alternarPorVendedor()} />
+        </div>
+      )}
     </ModalShell>
   );
 }
